@@ -1,0 +1,33 @@
+.runtime-center {
+  height: 100%;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 20px;
+  background: linear-gradient(180deg, #f8fbff 0%, #ffffff 45%);
+}
+
+.runtime-center-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.runtime-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(150px, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.runtime-table-card {
+  border-radius: 12px;
+}
+
+@media (max-width: 760px) {
+  .runtime-summary-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,0 +1,49 @@
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    ANONYMIZED_TELEMETRY=False
+
+WORKDIR /app
+
+ARG APT_MIRROR=https://mirrors.aliyun.com/debian
+ARG CODEX_CLI_VERSION=0.172.0
+ARG CODEX_CLI_SHA512=YJq6Wz3PFXV5LZ0OQc3/o+gpM3pLmQ/8n8uM2zF/m0O/8zED+uSPT8Ln1KGRrqR8Q6eon9YdWlhueAunVTZ+eg==
+RUN if [ -n "$APT_MIRROR" ]; then \
+        sed -i "s|http://deb.debian.org/debian|$APT_MIRROR|g; s|http://deb.debian.org/debian-security|$APT_MIRROR-security|g" /etc/apt/sources.list.d/debian.sources; \
+    fi \
+    && apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    curl \
+    git \
+    libmagic1 \
+    libreoffice-writer \
+    fonts-noto-cjk \
+    && curl -fsSL --retry 3 -o /tmp/codex-linux-x64.tgz https://registry.npmjs.org/@openai/codex/-/codex-${CODEX_CLI_VERSION}-linux-x64.tgz \
+    && python -c "import base64,hashlib; assert hashlib.file_digest(open('/tmp/codex-linux-x64.tgz','rb'),'sha512').digest()==base64.b64decode('${CODEX_CLI_SHA512}'), 'Codex CLI checksum mismatch'" \
+    && tar -xzf /tmp/codex-linux-x64.tgz -C /tmp package/vendor/x86_64-unknown-linux-musl/bin/codex --strip-components=3 \
+    && install -m 0755 /tmp/bin/codex /usr/local/bin/codex \
+    && rm -rf /var/lib/apt/lists/* /tmp/codex-linux-x64.tgz /tmp/bin
+
+COPY requirements.txt /app/requirements.txt
+
+RUN python -m pip install --upgrade pip setuptools wheel -i https://mirrors.aliyun.com/pypi/simple/ && \
+    python -m pip install -r /app/requirements.txt -i https://mirrors.aliyun.com/pypi/simple/
+
+# Official, unmodified native CLI. Pin updates, check Anthropic's manifest and
+# install identically for backend and runner; login lives in mounted instance/.
+ARG CLAUDE_CODE_VERSION=2.1.287
+RUN curl -fsSL --retry 8 --retry-all-errors -o /tmp/claude-manifest.json \
+      https://downloads.claude.ai/claude-code-releases/${CLAUDE_CODE_VERSION}/manifest.json \
+    && curl -fsSL --retry 8 --retry-all-errors -o /tmp/claude \
+      https://downloads.claude.ai/claude-code-releases/${CLAUDE_CODE_VERSION}/linux-x64/claude \
+    && python -c "import json,hashlib; m=json.load(open('/tmp/claude-manifest.json')); assert hashlib.file_digest(open('/tmp/claude','rb'),'sha256').hexdigest()==m['platforms']['linux-x64']['checksum'], 'Claude Code checksum mismatch'" \
+    && install -m 0755 /tmp/claude /usr/local/bin/claude \
+    && rm /tmp/claude /tmp/claude-manifest.json
+
+COPY . /app
+
+EXPOSE 5000
+
+CMD ["python", "app.py"]

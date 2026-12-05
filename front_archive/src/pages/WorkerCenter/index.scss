@@ -1,0 +1,344 @@
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+
+.worker-center-container {
+  height: 100%;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fbff 100%);
+}
+
+.worker-center-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+
+  .ant-space {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}
+
+.worker-center-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.worker-center-summary-card {
+  border-radius: 12px !important;
+  border: 1px solid #dbe4f0 !important;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.04);
+
+  .ant-card-body {
+    padding: 12px 14px !important;
+  }
+
+  .summary-label {
+    color: #64748b;
+    font-size: 12px;
+    margin-bottom: 6px;
+  }
+
+  .summary-value {
+    color: #0f172a;
+    font-size: 24px;
+    line-height: 1;
+    font-weight: 700;
+  }
+}
+
+.worker-center-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.worker-center-loading {
+  height: 100%;
+  min-height: 200px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.worker-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 14px;
+}
+
+.worker-card {
+  border-radius: 12px !important;
+  border: 1px solid #e2e8f0 !important;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.06);
+
+  .ant-card-head {
+    border-bottom: 1px solid #e2e8f0;
+  }
+
+  .ant-card-head-wrapper {
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .ant-card-head-title {
+    min-width: 0;
+  }
+
+  .ant-card-extra {
+    flex-shrink: 0;
+  }
+}
+
+.worker-card-title-block {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.worker-card-title-text {
+  display: inline-block;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: normal;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.worker-card-subtitle {
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.worker-card-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  align-items: flex-start;
+}
+
+.worker-card-block {
+  margin-top: 10px;
+}
+
+.worker-card-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 12px;
+}
+
+.worker-card-actions {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+
+  .ant-btn {
+    width: 100%;
+  }
+}
+
+.worker-skill-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.worker-skill-card {
+  border-radius: 12px !important;
+  border: 1px solid #e2e8f0 !important;
+
+  .ant-card-head-wrapper {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 0;
+  }
+
+  .ant-card-head-title {
+    white-space: normal;
+  }
+}
+
+.specialist-skills-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+
+  .ant-btn {
+    flex-shrink: 0;
+  }
+}
+
+.worker-skill-technical-details {
+  margin-top: 10px;
+
+  summary {
+    cursor: pointer;
+    color: #64748b;
+    font-size: 12px;
+  }
+
+  &[open] summary {
+    margin-bottom: 10px;
+  }
+
+  .value {
+    white-space: pre-wrap;
+    min-width: 0;
+  }
+}
+
+.worker-skill-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.label {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.value {
+  color: #1f2937;
+  font-size: 12px;
+  text-align: right;
+  word-break: break-word;
+}
+
+.mono {
+  font-family: SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
+  font-size: 12px;
+  color: #1e293b;
+  word-break: break-word;
+}
+
+@media (max-width: 900px) {
+  .worker-center-container {
+    padding: 14px;
+  }
+
+  .worker-card-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.specialist-workspace-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 590px;
+}
+
+.specialist-workspace-toolbar,
+.specialist-workspace-file-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.specialist-workspace-root {
+  display: block;
+  margin-top: 2px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
+.specialist-workspace-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 30%) minmax(0, 1fr);
+  gap: 10px;
+  min-height: 520px;
+}
+
+.specialist-workspace-tree,
+.specialist-workspace-file {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.specialist-workspace-tree {
+  overflow: auto;
+}
+
+.specialist-workspace-tree-actions {
+  position: sticky;
+  top: -10px;
+  z-index: 2;
+  display: flex;
+  gap: 5px;
+  margin: -10px -10px 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid #e5e7eb;
+  background: rgba(255, 255, 255, 0.96);
+}
+
+.specialist-workspace-file {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.specialist-workspace-file-header > span:first-child {
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
+.specialist-workspace-file .ant-spin-nested-loading,
+.specialist-workspace-file .ant-spin-container {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.specialist-workspace-textarea {
+  flex: 1;
+  min-height: 455px !important;
+  resize: none !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+@media (max-width: 760px) {
+  .specialist-workspace-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .specialist-workspace-tree {
+    max-height: 220px;
+  }
+}

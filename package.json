@@ -1,0 +1,23 @@
+{
+  "name": "syrbiogpt",
+  "private": true,
+  "version": "0.1.2",
+  "description": "Deployment wrapper for syrBioGPT",
+  "scripts": {
+    "setup": "node -e \"const fs=require('fs');['files','instance','logs','exports','chroma_db'].forEach(d=>fs.mkdirSync(d,{recursive:true})); if(!fs.existsSync('.env')&&fs.existsSync('.env.example')) fs.copyFileSync('.env.example','.env'); console.log('Setup complete.');\"",
+    "postinstall": "npm run setup",
+    "start": "npm run up",
+    "deploy": "node scripts/docker-compose-up.js --build",
+    "up": "npm run setup && node scripts/docker-compose-up.js",
+    "up:detach": "npm run setup && node scripts/docker-compose-up.js --detach",
+    "status": "node scripts/docker-compose-up.js --compose ps",
+    "down": "node scripts/docker-compose-up.js --compose down",
+    "logs": "node scripts/docker-compose-up.js --compose logs -f"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@openai/codex": "^0.166.0"
+  }
+}

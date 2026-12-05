@@ -1,0 +1,36 @@
+# SQL infrastructure required by new Research Workspaces.
+# Existing projects still require a verified offline migration; installing the
+# database alone does not import their tasks or enable legacy fallback.
+services:
+  mapcore-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: mapcore
+      POSTGRES_USER: mapcore
+      POSTGRES_PASSWORD: ${MAPCORE_POSTGRES_PASSWORD:?Set a private database password}
+    volumes:
+      - mapcore_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mapcore -d mapcore"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    # No host port: only services on the Compose network can connect.
+
+  backend:
+    environment:
+      MAPCORE_DATABASE_URL: ${MAPCORE_DATABASE_URL:?Set a postgresql+psycopg URL for mapcore-db}
+    depends_on:
+      mapcore-db:
+        condition: service_healthy
+
+  biolab-runner:
+    environment:
+      MAPCORE_DATABASE_URL: ${MAPCORE_DATABASE_URL:?Set a postgresql+psycopg URL for mapcore-db}
+    depends_on:
+      mapcore-db:
+        condition: service_healthy
+
+volumes:
+  mapcore_pg_data:

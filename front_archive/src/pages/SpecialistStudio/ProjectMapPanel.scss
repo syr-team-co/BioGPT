@@ -1,0 +1,172 @@
+.specialist-project-map {
+  border-color: #d9e5f1;
+
+  .ant-card-head {
+    min-height: 52px;
+  }
+
+  .ant-card-head-wrapper { flex-wrap: wrap; gap: 8px; }
+  .ant-card-extra .ant-space { flex-wrap: wrap; }
+}
+
+.specialist-project-map-editor,
+.specialist-project-map-view {
+  display: grid;
+  gap: 18px;
+}
+
+.specialist-project-map-editor label,
+.specialist-project-map-milestones {
+  display: grid;
+  gap: 8px;
+
+  > span:first-child,
+  > label > span:first-child {
+    color: #5f6f80;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+}
+
+.specialist-project-map-label-row,
+.specialist-project-map-milestone-edit,
+.specialist-project-map-milestone,
+.specialist-project-map-row {
+  display: flex;
+  align-items: center;
+}
+
+.specialist-project-map-label-row,
+.specialist-project-map-row {
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.specialist-project-map-label-row > span,
+.specialist-project-map-row > span {
+  color: #5f6f80;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.specialist-project-map-milestone-edit,
+.specialist-project-map-milestone {
+  gap: 10px;
+}
+
+.specialist-project-map-milestone-edit > .ant-tag {
+  min-width: 76px;
+  margin-inline-end: 0;
+  text-align: center;
+}
+
+.specialist-project-map-milestone-edit .ant-input {
+  flex: 1;
+}
+
+.specialist-project-map-milestone-block {
+  display: grid;
+  gap: 9px;
+  padding: 9px 10px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+
+  &.focused { border-color: #91caff; background: #f0f7ff; }
+
+  &.awaiting_user_acceptance {
+    background: #fffaf0;
+    border-color: #ffe58f;
+  }
+}
+
+.specialist-project-map-milestone > span:not(.ant-checkbox) {
+  flex: 1;
+}
+
+.specialist-project-map-milestone > .ant-tag {
+  flex: none;
+  margin-inline-end: 0;
+}
+
+.specialist-project-map-milestone {
+  flex-wrap: wrap;
+  > .ant-input { flex: 1; min-width: 160px; }
+  > span { min-width: 0; overflow-wrap: anywhere; }
+  > .ant-checkbox-wrapper { display: inline-flex; gap: 0; }
+}
+
+.specialist-project-map-completed {
+  border-top: 1px solid #eef0f3;
+  margin-top: 6px;
+  padding-top: 10px;
+  > summary { cursor: pointer; color: #64748b; font-weight: 500; }
+  > summary:focus-visible { outline: 2px solid #2878bd; }
+}
+
+.specialist-project-map-completion-evidence {
+  padding-left: 24px;
+  font-size: 12px;
+  > summary { cursor: pointer; color: #64748b; }
+  .specialist-project-map-evidence { margin-top: 6px; }
+}
+
+.specialist-project-map-milestone .completed {
+  color: #7b8794;
+  text-decoration: line-through;
+}
+
+.specialist-project-map-acceptance {
+  display: grid;
+  gap: 8px;
+  padding-left: 26px;
+  color: #6b5b35;
+  font-size: 12px;
+}
+
+.specialist-project-map-evidence {
+  display: grid;
+  gap: 4px;
+
+  > span {
+    font-weight: 600;
+  }
+
+  code {
+    padding: 4px 6px;
+    overflow-wrap: anywhere;
+    color: #475569;
+    background: #fff;
+    border: 1px solid #f3e2a7;
+    border-radius: 4px;
+  }
+}
+
+.specialist-project-map-direction {
+  padding: 16px 18px;
+  background: #f5f9fd;
+  border-left: 3px solid #2878bd;
+  border-radius: 6px;
+
+  .ant-typography {
+    margin: 6px 0 0;
+  }
+}
+
+.specialist-project-map-row {
+  min-height: 44px;
+  padding: 10px 14px;
+  background: #fafafa;
+  border-radius: 6px;
+
+  &.current {
+    background: #eef6ff;
+  }
+
+  strong {
+    text-align: right;
+  }
+}

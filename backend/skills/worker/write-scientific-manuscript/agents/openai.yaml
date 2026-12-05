@@ -1,0 +1,4 @@
+interface:
+  display_name: "Scientific Manuscript Writing"
+  short_description: "Plan, write, and quality-check scientific manuscripts"
+  default_prompt: "Use $write-scientific-manuscript to turn verified project evidence into a publication-ready manuscript."

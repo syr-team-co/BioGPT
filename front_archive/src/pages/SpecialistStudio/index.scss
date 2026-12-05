@@ -1,0 +1,158 @@
+.specialist-studio {
+  height: 100%;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 20px;
+  background: linear-gradient(180deg, #f8fbff 0%, #ffffff 45%);
+}
+
+.specialist-studio-header,
+.specialist-studio-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.specialist-observed-packages {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #eef2f7;
+}
+
+.specialist-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(150px, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.specialist-project-map {
+  border-color: #d9e5f1;
+
+  .ant-card-head {
+    min-height: 52px;
+  }
+}
+
+.specialist-project-map-editor,
+.specialist-project-map-view {
+  display: grid;
+  gap: 18px;
+}
+
+.specialist-project-map-editor label,
+.specialist-project-map-milestones {
+  display: grid;
+  gap: 8px;
+
+  > span:first-child,
+  > label > span:first-child {
+    color: #5f6f80;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+}
+
+.specialist-project-map-label-row,
+.specialist-project-map-milestone-edit,
+.specialist-project-map-milestone,
+.specialist-project-map-row {
+  display: flex;
+  align-items: center;
+}
+
+.specialist-project-map-label-row,
+.specialist-project-map-row {
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.specialist-project-map-label-row > span,
+.specialist-project-map-row > span {
+  color: #5f6f80;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.specialist-project-map-milestone-edit,
+.specialist-project-map-milestone {
+  gap: 10px;
+}
+
+.specialist-project-map-milestone-edit .ant-input {
+  flex: 1;
+}
+
+.specialist-project-map-milestone .completed {
+  color: #7b8794;
+  text-decoration: line-through;
+}
+
+.specialist-project-map-direction {
+  padding: 16px 18px;
+  background: #f5f9fd;
+  border-left: 3px solid #2878bd;
+  border-radius: 6px;
+
+  .ant-typography {
+    margin: 6px 0 0;
+  }
+}
+
+.specialist-project-map-row {
+  min-height: 44px;
+  padding: 10px 14px;
+  background: #fafafa;
+  border-radius: 6px;
+
+  &.current {
+    background: #eef6ff;
+  }
+
+  strong {
+    text-align: right;
+  }
+}
+
+.specialist-studio-spin {
+  min-height: 420px;
+}
+
+.specialist-profile-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 14px;
+}
+
+.specialist-registry-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 620px;
+  gap: 12px;
+}
+
+.specialist-registry-content {
+  min-height: 560px;
+  height: calc(100vh - 330px);
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.specialist-studio-footer {
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+@media (max-width: 760px) {
+  .specialist-summary-grid {
+    grid-template-columns: 1fr;
+  }
+}

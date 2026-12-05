@@ -1,0 +1,59 @@
+.specialist-chat-drawer {
+  .ant-drawer-title {
+    font-size: 20px;
+    line-height: 1.4;
+  }
+
+  .ant-drawer-header-title {
+    min-width: 0;
+  }
+
+  .ant-drawer-title {
+    overflow-wrap: anywhere;
+  }
+
+  .ant-drawer-close {
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+  }
+
+  .ant-tag {
+    font-size: 13px;
+    white-space: normal;
+  }
+
+  .code-block-container {
+    min-width: 0;
+    max-width: 100%;
+    font-size: 15px;
+
+    pre {
+      max-width: 100%;
+      overflow-x: auto;
+      font-size: 14px !important;
+      line-height: 1.65;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .ant-drawer-content-wrapper {
+      width: 100% !important;
+    }
+
+    .ant-drawer-header {
+      padding: 16px 12px;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .ant-drawer-extra {
+      margin-inline-start: auto;
+    }
+
+    .specialist-chat-message {
+      max-width: 100% !important;
+      padding: 12px !important;
+    }
+  }
+}

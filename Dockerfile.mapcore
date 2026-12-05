@@ -1,0 +1,7 @@
+# Incremental rollout on a verified existing application image. BASE_IMAGE is
+# pinned from the deployed backend, not an arbitrary public/latest dependency.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+WORKDIR /app
+RUN python -m pip install --no-cache-dir 'SQLAlchemy>=2.0.40,<2.1' 'psycopg[binary]>=3.2,<4'
+COPY . /app

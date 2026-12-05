@@ -1,0 +1,504 @@
+import {
+  createChatListVO,
+  createChatMessageItem,
+  createChatMessageListVO,
+  createChatTabItem, createFileItem, createFilePreviewVO, createFileSystemVO,
+  createLoginVO, createPictureItem, createPictureListVO, createWorkDirVO
+} from "./creator";
+import {
+  ChatListVO,
+  ChatMessageListVO,
+  ChatTabItem,
+  CreateNewFolderDTO,
+  CsvResultVO,
+  DeleteFileFolderDTO,
+  FileItem,
+  FilePreviewVO,
+  FileSystemVO,
+  FileUploadDTO,
+  PictureListVO, SetWorkDirDTO,
+  UserInputDTO,
+  UserLoginDTO,
+  UserLoginVO, WorkDirVO
+} from "./type";
+
+function _delay(fn: Function, time: number) {
+  setTimeout(()=>{
+    fn()
+  }, time)
+}
+
+/**
+ * Mock api数据
+ */
+type R<T> = {
+  code: number,
+  msg: string,
+  data: T
+}
+type PR<T> = Promise<R<T>>;
+
+function _response<T>(code: number, data?: any): R<T> {
+  return {
+    code: code,
+    msg: "",
+    data: data
+  }
+}
+
+class ServiceMonitor {
+  static logLevel = 'DEBUG'
+  static subscribeMethodParamsIn(methodName: string, paramsIn: any) {
+    this.logLevel === "DEBUG" && console.log(`===> [api] ${methodName}入参`, paramsIn)
+  }
+}
+
+const CHAT_TAB_LIST = createChatListVO([
+  createChatTabItem(1, '聊天1'),
+  createChatTabItem(2, '聊天2'),
+  createChatTabItem(3, '聊天3'),
+])
+
+const CODE_1 = `
+import math
+
+if __name__ == '__main__':
+    n = int(input())
+    n = 2 ** n - 1
+    arr0 = list(map(int, input().split(' ')))
+    q = int(input())
+
+    d = {val:idx for idx, val in enumerate(arr0)}
+
+    arr = arr0.copy()
+    arr.sort()
+
+    for i in range(q):
+        node = int(input())
+
+        l, r = 0, len(arr)-1
+        while l < r:
+            mid = (l + r) // 2
+            if arr[mid] > node:
+                r = mid
+            else:
+                l = mid + 1
+        if arr[l-1] == node:
+            node_idx = d[arr[l-1]]
+            print("YES")
+            if node_idx >= (math.floor(n / 2)):
+                print("LEAF")
+            else:
+                print(arr[2*node_idx+1], arr[2*node_idx+2])
+        else:
+            print("NO")
+`
+const CODE_2 = `
+  from typing import List
+
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+
+app = FastAPI()
+
+
+class ConnectionManager:
+    def __init__(self):
+        # 存放激活的ws连接对象
+        self.active_connections: List[WebSocket] = []
+
+    async def connect(self, ws: WebSocket):
+        # 等待连接
+        await ws.accept()
+        # 存储ws连接对象
+        self.active_connections.append(ws)
+
+    def disconnect(self, ws: WebSocket):
+        # 关闭时 移除ws对象
+        self.active_connections.remove(ws)
+
+    @staticmethod
+    async def send_personal_message(message: str, ws: WebSocket):
+        # 发送个人消息
+        await ws.send_text(message)
+
+    async def broadcast(self, message: str):
+        # 广播消息
+        for connection in self.active_connections:
+            await connection.send_text(message)
+
+
+manager = ConnectionManager()
+
+
+@app.websocket("/ws/{user}")
+async def websocket_endpoint(websocket: WebSocket, user: str):
+
+    await manager.connect(websocket)
+
+    await manager.broadcast(f"用户{user}进入聊天室")
+
+    try:
+        while True:
+            data = await websocket.receive_text()
+            await manager.send_personal_message(f"你说了: {data}", websocket)
+            await manager.broadcast(f"用户:{user} 说: {data}")
+
+    except WebSocketDisconnect:
+        manager.disconnect(websocket)
+        await manager.broadcast(f"用户-{user}-离开")
+
+@app.get("/hello")
+def hello():
+    return "<div>Hello World!</div>"
+
+
+if __name__ == "__main__":
+    import uvicorn
+    # 官方推荐是用命令后启动 uvicorn main:app --host=127.0.0.1 --port=8010 --reload
+    uvicorn.run(app, host="127.0.0.1", port=8010, debug=True)
+`
+const CHAT_DETAIL_LIST_DATA_1 = createChatMessageListVO([
+  createChatMessageItem(1, 'model', 'Hello, I am BIOGPT, ready to assist you!\nPlease enter your request, I can provide data analysis, research suggestions, etc...', 'python', CODE_1),
+  createChatMessageItem(2, 'user', 'I am BioGPT, how can I help you?', 'python', "print('123')"),
+  createChatMessageItem(3, 'model', 'I am BioGPT, how can I help you?', 'python', CODE_2),
+  createChatMessageItem(4, 'user', 'I am BioGPT, how can I help you?', 'python', "print('123')"),
+  createChatMessageItem(5, 'model', 'I am BioGPT, how can I help you?', 'javascript', "console.log('123')"),
+])
+const CHAT_DETAIL_LIST_DATA_2 = createChatMessageListVO([
+  createChatMessageItem(1, 'model', '我是BioGPT，请问有什么可以帮您？', 'python', "print('123')"),
+])
+
+const CHAT_DETAIL_LIST = {
+  1: CHAT_DETAIL_LIST_DATA_1,
+  2: CHAT_DETAIL_LIST_DATA_2,
+  3: CHAT_DETAIL_LIST_DATA_1,
+  4: CHAT_DETAIL_LIST_DATA_2,
+  5: CHAT_DETAIL_LIST_DATA_1
+} as Record<number, ChatMessageListVO>
+
+const CSV_DATA = {
+  dataSource:  [
+    {
+      key: '1',
+      name: '胡彦斌',
+      age: 32,
+      address: '西湖区湖底公园1号',
+    },
+    {
+      key: '2',
+      name: '胡彦祖',
+      age: 42,
+      address: '西湖区湖底公园1号',
+    },
+    {
+      key: '3',
+      name: '胡彦祖',
+      age: 42,
+      address: '西湖区湖底公园1号',
+    },
+    {
+      key: '4',
+      name: '胡彦祖',
+      age: 42,
+      address: '西湖区湖底公园1号',
+    },
+    {
+      key: '5',
+      name: '胡彦祖',
+      age: 42,
+      address: '西湖区湖底公园1号',
+    },
+    {
+      key: '6',
+      name: '胡彦祖',
+      age: 42,
+      address: '西湖区湖底公园1号',
+    },
+    {
+      key: '7',
+      name: '胡彦祖',
+      age: 42,
+      address: '西��区湖底公园1号',
+    },
+    {
+      key: '8',
+      name: '胡彦祖',
+      age: 42,
+      address: '西湖区湖底公园1号',
+    },
+    {
+      key: '9',
+      name: '胡彦祖',
+      age: 42,
+      address: '西湖区湖底公园1号',
+    },
+    {
+      key: '10',
+      name: '胡彦祖',
+      age: 42,
+      address: '西湖区湖底公园1号',
+    },
+    {
+      key: '11',
+      name: '胡彦祖',
+      age: 42,
+      address: '西湖区湖底公园1号',
+    },
+    {
+      key: '12',
+      name: '胡彦祖',
+      age: 42,
+      address: '西湖区湖底公园1号',
+    },
+    {
+      key: '13',
+      name: '胡彦祖',
+      age: 42,
+      address: '西湖区湖底公园1号',
+    },
+  ],
+  columns: [
+    {
+      title: '姓名',
+      dataIndex: 'name',
+      key: 'name',
+    },
+    {
+      title: '年龄',
+      dataIndex: 'age',
+      key: 'age',
+    },
+    {
+      title: '住址',
+      dataIndex: 'address',
+      key: 'address',
+    },
+  ]
+}
+
+const PICTURE_LIST = createPictureListVO([
+  createPictureItem(1, 'https://img2020.cnblogs.com/blog/1068941/202107/1068941-20210717174725978-613233341.png'),
+  createPictureItem(2, 'https://i-blog.csdnimg.cn/blog_migrate/b4c79e19697447ba0715d4edabed91b6.png'),
+  createPictureItem(3, 'https://img2020.cnblogs.com/blog/1068941/202107/1068941-20210717174725978-613233341.png'),
+  createPictureItem(4, 'https://img2020.cnblogs.com/blog/1068941/202107/1068941-20210717174725978-613233341.png'),
+  createPictureItem(5, 'https://img2020.cnblogs.com/blog/1068941/202107/1068941-20210717174725978-613233341.png'),
+])
+
+const FILE_DIRS = {
+  files: [
+    {
+      "name": "/home",
+      "path": "/home",
+      "isFile": false,
+      // 'isWorkDir': true,
+      "dirList": [
+        {
+          "name": "user1",
+          "path": "/home/user1",
+          "isFile": false,
+          // 'isWorkDir': false,
+          "dirList": [
+            {
+              "name": "Documents",
+              "path": "/home/user1/Documents",
+              "isFile": false,
+              // 'isWorkDir': false,
+              "dirList": [
+                {
+                  "name": "resume.pdf",
+                  "path": "/home/user1/Documents/resume.pdf",
+                  "isFile": true,
+                  // 'isWorkDir': false,
+                   'dirList': []
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "/var",
+      "path": "/var",
+      "isFile": false,
+      // 'isWorkDir': false,
+      "dirList": [
+        {
+          "name": "log",
+          "path": "/var/log",
+          "isFile": false,
+          // 'isWorkDir': false,
+          "dirList": [
+            {
+              "name": "syslog",
+              "path": "/var/log/syslog",
+              "isFile": true,
+              // 'isWorkDir': false,
+              'dirList': []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+} as FileSystemVO
+
+
+const apisMock = {
+  /**
+   * /api/login
+   */
+  userLogin: (data: UserLoginDTO): PR<UserLoginVO> => new Promise((resolve) => {
+    ServiceMonitor.subscribeMethodParamsIn("userLogin", data)
+    resolve(_response(200, createLoginVO()))
+  }),
+  /**
+   * /api/chat/list
+   */
+  getChatTabList: (): PR<ChatListVO> => new Promise((resolve) => {
+    ServiceMonitor.subscribeMethodParamsIn("getChatTabList", '')
+    resolve(_response(200, CHAT_TAB_LIST))
+  }),
+  /**
+   * /api/chat POST
+   */
+  createNewChat: (): PR<ChatTabItem> => new Promise((resolve) => {
+  ServiceMonitor.subscribeMethodParamsIn("createNewChat", '')
+    const len = CHAT_TAB_LIST.chatList.length
+    const newTab = {
+      id: len+1,
+      name: `新增${len+1}`
+    }
+    CHAT_TAB_LIST.chatList.push(newTab)
+  resolve(_response(200, createChatTabItem(newTab.id, newTab.name)))
+}),
+  /**
+   * /api/chat DELETE
+   */
+  deleteChat: (chatId: number): PR<any> => new Promise((resolve) => {
+    ServiceMonitor.subscribeMethodParamsIn("deleteChat", chatId)
+    CHAT_TAB_LIST.chatList = [...CHAT_TAB_LIST.chatList.filter(c => c.id !== chatId)]
+    resolve(_response(200))
+  }),
+  /**
+   * /api/chat GET
+   */
+  getChatMessageList: (chatId: number): PR<ChatMessageListVO> => new Promise((resolve) => {
+    ServiceMonitor.subscribeMethodParamsIn("getChatMessageList", chatId)
+    resolve(_response(200, CHAT_DETAIL_LIST[chatId] || CHAT_DETAIL_LIST_DATA_1))
+  }),
+  /**
+   * /api/chat UPDATE
+   */
+  clearChatHistory: (chatId: number): PR<any> => new Promise((resolve) => {
+    ServiceMonitor.subscribeMethodParamsIn("clearChatHistory", chatId)
+    CHAT_DETAIL_LIST[chatId] = createChatMessageListVO([])
+    resolve(_response(200))
+  }),
+  /**
+   * /api/chat/model POST
+   */
+  chatWithModel: (data: UserInputDTO): PR<any> => new Promise((resolve) => {
+    ServiceMonitor.subscribeMethodParamsIn("chatWithModel", data)
+    CHAT_DETAIL_LIST[data.chatId].messages.push(
+      createChatMessageItem(
+        CHAT_DETAIL_LIST[data.chatId].messages.length+1,
+        'user',
+        data.userInput
+      )
+    )
+    CHAT_DETAIL_LIST[data.chatId].messages.push(
+      createChatMessageItem(
+        CHAT_DETAIL_LIST[data.chatId].messages.length+1,
+        'model',
+        'Analysis completed. Please check the charts for results. Is there anything else I can help you with?',
+        'import numpy as np\nimport pandas as pd\n import matplotlib.pyplot as plt'
+      )
+    )
+    PICTURE_LIST.pictureList.unshift(createPictureItem(0, 'https://img2020.cnblogs.com/blog/1068941/202107/1068941-20210717174725978-613233341.png'))
+    _delay(() => resolve(_response(200)), 2000)
+  }),
+  /**
+   * /api/result/pictureList GET
+   */
+  getPictureList: (): PR<PictureListVO> => new Promise((resolve) => {
+    ServiceMonitor.subscribeMethodParamsIn("getPictureList", '')
+    resolve(_response(200, PICTURE_LIST))
+  }),
+  /**
+   * /api/result/csv GET
+   */
+  getCsvResult: (): PR<CsvResultVO> => new Promise((resolve) => {
+    ServiceMonitor.subscribeMethodParamsIn("getCsvResult", '')
+    resolve(_response(200, CSV_DATA as CsvResultVO))
+  }),
+  /**
+   * /api/result/clear POST
+   */
+  clearResults: (): PR<any> => new Promise((resolve) => {
+    ServiceMonitor.subscribeMethodParamsIn("clearResults", '')
+    PICTURE_LIST.pictureList = []
+    CSV_DATA.dataSource = []
+    CSV_DATA.columns = []
+    resolve(_response(200))
+  }),
+  /**
+   * /api/files GET
+   */
+  getFileDirs: (): PR<FileSystemVO> => new Promise(resolve => {
+    ServiceMonitor.subscribeMethodParamsIn("getFileDirs", '')
+    resolve(_response(200, FILE_DIRS))
+  }),
+  /**
+   * /api/files/preview
+   */
+  getFilePreview: (name: string, path: string): PR<FilePreviewVO> => new Promise(resolve => {
+    ServiceMonitor.subscribeMethodParamsIn("getFilePreview", {name, path})
+// 原来：最后一个 CSV_DATA 是错误的（以前是 metaData，现在是 metaText 字符串）
+    resolve(_response(200, createFilePreviewVO(
+      'img',
+      CSV_DATA,
+      '我是.txt文件内容！……',
+      'https://img2020...613233341.png',
+      '这是 mock 的 meta 文本',              // ✅ 这里用字符串
+      'http://example.com/download.png'      // ✅ 可选：下载地址
+    )))
+  }),
+  /**
+   * /api/files/upload POST
+   */
+  uploadFile: (data: FileUploadDTO): PR<any> => new Promise(resolve => {
+    ServiceMonitor.subscribeMethodParamsIn("uploadFile", data)
+    resolve(_response(200))
+  }),
+  /**
+   * /api/files/newFolder POST
+   */
+  createNewFolder: (data: CreateNewFolderDTO): PR<any> => new Promise(resolve => {
+    ServiceMonitor.subscribeMethodParamsIn("createNewFolder", data)
+    resolve(_response(200))
+  }),
+  /**
+   * /api/files/delete POST
+   */
+  deleteFileFolder: (data: DeleteFileFolderDTO): PR<any> => new Promise(resolve => {
+    ServiceMonitor.subscribeMethodParamsIn("deleteFileFolder", data)
+    resolve(_response(200))
+  }),
+  /**
+   * /api/files/wordDir
+   */
+  setWorkDir: (data: SetWorkDirDTO): PR<any> => new Promise(resolve => {
+    ServiceMonitor.subscribeMethodParamsIn("setWorkDir", data)
+    resolve(_response(200))
+  }),
+  /**
+   * /api/files/workDir
+   */
+  getWorkDir: (): PR<WorkDirVO> => new Promise(resolve => {
+    ServiceMonitor.subscribeMethodParamsIn('getWorkDir', '')
+    resolve(_response(200, createWorkDirVO()))
+  })
+}
+
+export default apisMock

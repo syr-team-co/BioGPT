@@ -1,0 +1,11 @@
+Alembic migration environment.
+
+Common commands:
+- alembic current
+- alembic history
+- alembic upgrade head
+- alembic revision -m "describe change"
+
+For an existing database that already has schema:
+- alembic stamp head
+

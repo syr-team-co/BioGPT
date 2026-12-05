@@ -1,0 +1,46 @@
+{
+  "name": "syrbiogpt-frontend",
+  "private": true,
+  "version": "0.1.2",
+  "type": "module",
+  "scripts": {
+    "start": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "typecheck": "tsc --project tsconfig.json",
+    "typecheck:observer": "tsc --project tsconfig.observer.json",
+    "preview": "vite preview --host 0.0.0.0"
+  },
+  "dependencies": {
+    "@ant-design/icons": "^5.6.1",
+    "@dagrejs/dagre": "^1.1.5",
+    "@reduxjs/toolkit": "^2.5.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "@xyflow/react": "^12.4.4",
+    "antd": "^5.22.7",
+    "axios": "^1.7.9",
+    "classnames": "^2.5.1",
+    "clipboard": "^2.0.11",
+    "docx": "^9.7.1",
+    "docx-preview": "^0.3.7",
+    "fake-progress": "^1.0.4",
+    "http-proxy": "^1.18.1",
+    "http-proxy-middleware": "^3.0.3",
+    "pdf-lib": "^1.17.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-redux": "^9.2.0",
+    "react-resizable": "^3.0.5",
+    "react-router": "^6.28.1",
+    "react-router-dom": "^6.28.1",
+    "react-syntax-highlighter": "^15.6.1",
+    "reactflow": "^11.11.4",
+    "sass": "^1.83.0",
+    "socket.io-client": "^4.8.1",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.7"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.31",
+    "@types/react-dom": "^18.3.7"
+  }
+}

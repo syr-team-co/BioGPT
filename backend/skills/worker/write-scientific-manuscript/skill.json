@@ -1,0 +1,32 @@
+{
+  "id": "write_scientific_manuscript",
+  "type": "reference",
+  "scope": "specialist",
+  "enabled": true,
+  "visible_to_worker": true,
+  "display_name": "Scientific Manuscript Writing",
+  "category": "scientific_writing",
+  "description": "Plan, draft, revise, and quality-check an evidence-based scientific manuscript or article-style report from verified project results.",
+  "permissions": ["read", "write"],
+  "allowed_surfaces": ["specialist_chat", "project_chat"],
+  "triggers": {
+    "keywords": [
+      "manuscript",
+      "paper",
+      "scientific article",
+      "publication-ready",
+      "论文",
+      "文章",
+      "结果报告",
+      "终版报告"
+    ]
+  },
+  "recommended_tools": ["read_file", "list_dir", "document_media"],
+  "input_contract": {
+    "fields": ["verified_results", "tables", "figures", "methods", "limitations"]
+  },
+  "output_contract": {
+    "required": ["manuscript source", "claim-evidence index", "requested final format"]
+  },
+  "maturity": "validated"
+}

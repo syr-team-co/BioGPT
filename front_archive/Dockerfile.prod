@@ -1,0 +1,30 @@
+FROM node:20-alpine AS build
+
+WORKDIR /app
+
+ARG HTTP_PROXY
+ARG HTTPS_PROXY
+ARG NO_PROXY
+ARG REACT_APP_API_BASE_URL
+ENV HTTP_PROXY=${HTTP_PROXY} \
+    HTTPS_PROXY=${HTTPS_PROXY} \
+    NO_PROXY=${NO_PROXY} \
+    http_proxy=${HTTP_PROXY} \
+    https_proxy=${HTTPS_PROXY} \
+    no_proxy=${NO_PROXY} \
+    REACT_APP_API_BASE_URL=${REACT_APP_API_BASE_URL}
+
+COPY package.json ./
+RUN npm config set registry https://registry.npmmirror.com && npm install
+
+COPY . .
+RUN npm run build
+
+FROM node:20-alpine
+WORKDIR /app
+ENV NODE_ENV=production PORT=80 BACKEND_TARGET=http://backend:5000
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
+COPY server.mjs ./server.mjs
+EXPOSE 80
+CMD ["node", "server.mjs"]

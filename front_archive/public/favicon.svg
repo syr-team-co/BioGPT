@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="syrBioGPT">
+  <defs>
+    <linearGradient id="bg" x1="10" y1="8" x2="54" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#16A34A"/>
+      <stop offset="0.55" stop-color="#0891B2"/>
+      <stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="leaf" x1="19" y1="14" x2="46" y2="49" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#DCFCE7"/>
+      <stop offset="1" stop-color="#BBF7D0"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#bg)"/>
+  <path d="M33 48c-9.5-3.8-15-11.2-15-20.1 0-7.4 5.2-13.2 12.2-13.2 4.1 0 7.1 1.8 8.8 4.8 1.4-.7 3.2-1.1 5.3-1.1 5.1 0 8.7 3.8 8.7 9.2C53 37.1 44.9 44.4 33 48Z" fill="url(#leaf)" opacity="0.95"/>
+  <path d="M31.5 45.5c1.1-8.7 5-16.7 11.8-23.9" fill="none" stroke="#047857" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M24 29c4.6.4 8.8 2 12.5 4.9" fill="none" stroke="#047857" stroke-width="2.6" stroke-linecap="round" opacity="0.85"/>
+  <circle cx="22" cy="22" r="3.2" fill="#ECFEFF" opacity="0.95"/>
+  <circle cx="46" cy="39" r="2.4" fill="#ECFEFF" opacity="0.75"/>
+</svg>

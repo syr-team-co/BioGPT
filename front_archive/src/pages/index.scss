@@ -1,0 +1,82 @@
+@import "src/assets/mixins";
+
+.page-layout {
+  height: 100vh;
+  width: calc( 100vw - 30px - 30px );
+  padding-left: 30px;
+  padding-right: 30px;
+  padding-bottom: 20px;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  background-color: #ffffff;
+
+  .header {
+    height: 80px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex: 0;
+    border-bottom: 1px solid rgba(56, 189, 248, 0.15);
+    gap: 24px;
+
+    .product-brand {
+      flex: 0 0 auto;
+      min-width: 142px;
+      display: flex;
+      flex-direction: column;
+      line-height: 1;
+    }
+
+    .product-brand-title {
+      color: #0f172a;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      font-size: 22px;
+    }
+
+    .product-brand-subtitle {
+      margin-top: 6px;
+      color: #0ea5e9;
+      font-size: 9px;
+      font-weight: 800;
+      letter-spacing: 0.18em;
+    }
+
+    .header-settings {
+      width: 36px;
+      height: 36px;
+      flex: 0 0 36px;
+      display: grid;
+      place-items: center;
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      color: #64748b;
+      cursor: pointer;
+      transition: background 0.16s ease, color 0.16s ease;
+
+      &:hover,
+      &.active {
+        color: #2563eb;
+        background: #eff6ff;
+      }
+    }
+
+    h2 {
+      color: #38bdf8;
+      font-weight: 700;
+      letter-spacing: 2px;
+      text-shadow: 0 0 10px rgba(56, 189, 248, 0.5), 0 0 30px rgba(56, 189, 248, 0.2);
+      font-size: 22px;
+    }
+  }
+
+  .content {
+    flex: 1;
+  }
+
+  .btn {
+    @include custom-btn(0.14rem)
+  }
+}

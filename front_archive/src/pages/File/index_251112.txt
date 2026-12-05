@@ -1,0 +1,269 @@
+import {
+  Card,
+  Empty,
+  GetProps,
+  Table,
+  Tree,
+  TreeDataNode,
+  Typography,
+  Image,
+  Button, Spin, Modal, Input, message,
+} from "antd";
+import React, { memo, useEffect, useState } from "react";
+import { FilePreviewVO } from "../../apis/type";
+import apis from "../../apis";
+import { renameKeys } from "../../utils/commonUtils";
+import './index.scss'
+import {
+  FileTextOutlined,
+  FolderOpenOutlined,
+  ReloadOutlined
+} from "@ant-design/icons";
+import TreeTitleWithMenu from "./components/TreeTitleWithMenu";
+import TreeTitle from "./components/TreeTitle";
+import { useAppDispatch, useAppSelector } from "../../hooks/useReduxState";
+import { setIsPrevDelete } from "../../reducers/slices/commonSlice";
+import { createCreateNewFolderDTO } from "../../apis/creator";
+
+const KEY_MAP = {
+  name: 'title',
+  path: 'key',
+  isFile: 'isLeaf',
+  dirList: 'children'
+}
+type DirectoryTreeProps = GetProps<typeof Tree.DirectoryTree>;
+
+const { DirectoryTree } = Tree;
+
+type DirProcessFunctions = {
+  refreshFileList: () => any
+}
+const gernerateTreeData = (data: TreeDataNode[], dirProcessFunctions: DirProcessFunctions) => {
+  data = data.map((item) => {
+    // @ts-ignore
+    if (item.children && !item.isLeaf) {
+      // @ts-ignore
+
+      return {
+        ...item,
+        key: item.key,
+        title: <TreeTitleWithMenu treeData={item} {...dirProcessFunctions} />,
+        icon: <FolderOpenOutlined style={{color: "orange"}}/>,
+        children: gernerateTreeData(item.children, dirProcessFunctions),
+
+      };
+    } else {
+      // @ts-ignore
+      // const nodeData = JSON.parse(item.title)
+      // console.log("item-title", item.title)
+      return {
+        ...item,
+        key: item.key,
+        title: <TreeTitle treeData={item} id={item.key} {...dirProcessFunctions}/>,
+        icon: <FileTextOutlined style={{color: 'blue'}} />
+      };
+    }
+  });
+  return data;
+}
+
+interface IFileProps {}
+const File: React.FC<IFileProps> = () => {
+
+  const [isRootModalOpen, setIsRootModalOpen] = useState(false)
+  const [rootFolderName, setRootFolderName] = useState('')
+  const [treeDataState, setTreeDataState] = useState<TreeDataNode[]>([])
+  const [previewData, setPreviewData] = useState<FilePreviewVO>({
+    type: '',
+    metaText: '',
+    csvResult: {dataSource: [], columns: []},
+    imgResult: '',
+    txtResult: '',
+    downloadUrl: ''
+  })
+  const [workDir, setWorkDir] = useState('')
+  const dispatch = useAppDispatch()
+  const isPrevDelete = useAppSelector(state => state.common.isPrevDelete)
+  const [treeDataStateLoading, setTreeDataStateLoading] = useState(true)
+  const [previewDataLoading, setPreviewDataLoading] = useState(false)
+
+
+  async function getFileDirs() {
+    // @ts-ignore
+    setTreeDataStateLoading(true)
+    const res = await apis.getFileDirs()
+    const resDir = await apis.getWorkDir()
+    const treeData = res?.data?.files?.map(file => JSON.parse(JSON.stringify(renameKeys(file, KEY_MAP))))
+    console.log('treeData', treeData)
+    setTreeDataState(treeData || [])
+    setWorkDir(resDir?.data?.workDir || '')
+    setTreeDataStateLoading(false)
+  }
+  async function getFilePreview(name: string, path: string) {
+    console.log('09876543245678', isPrevDelete)
+    if (isPrevDelete) {
+      setPreviewData({
+        type: '',
+        metaText: '',
+        csvResult: {dataSource: [], columns: []},
+        imgResult: '',
+        txtResult: '',
+        downloadUrl: ''
+      })
+      dispatch(setIsPrevDelete(false))
+      return
+    }
+    setPreviewDataLoading(true)
+    const res = await apis.getFilePreview(name, path)
+    console.log(res?.data)
+    setPreviewData(res?.data)
+    setPreviewDataLoading(false)
+  }
+
+  useEffect(()=> {
+    getFileDirs()
+  }, [])
+
+  const onSelect: DirectoryTreeProps['onSelect'] = (keys, info) => {
+    // 如果选中文件
+    // @ts-ignore
+    if (info.node?.isLeaf) {
+      // @ts-ignore
+      getFilePreview(info.node.title.props.treeData.title, info?.node!.key)
+      return
+    }
+    // 如果选中的是文件夹
+    // 先恢复previewData
+    setPreviewData({
+      type: '',
+      metaText: '',
+      csvResult: {dataSource: [], columns: []},
+      imgResult: '',
+      txtResult: '',
+      downloadUrl: ''
+    })
+  };
+
+  const onExpand: DirectoryTreeProps['onExpand'] = (keys, info) => {
+    console.log('Trigger Expand', keys, info);
+  };
+
+  const handleCreateRootFolder = async () => {
+    if (rootFolderName === '') {
+      message.warning('文件夹名不能为空')
+      return
+    }
+    let tmpName = rootFolderName
+    setRootFolderName('')
+    setIsRootModalOpen(false)
+    await apis.createNewFolder(createCreateNewFolderDTO(tmpName, "./files"))
+    await getFileDirs()
+  }
+
+
+  return (
+    <>
+    <Card
+      style={{display: "flex", flexDirection: "column"}}
+      styles={{header: {paddingLeft: '16px', paddingRight: '16px'}, body: {flex: 1, padding: '16px', overflow: "scroll"}}}
+      className={'file'}
+      title={treeDataStateLoading ? 'File Manager' + '     ' +'(Loading...)' : 'File Manager' + '     ' + `(Working Directory: ${workDir})`}
+    >
+      <div className={'file-content'}>
+        <Card
+          className={'file-dir'}
+          title={<div><span>Directory&nbsp;&nbsp;&nbsp;</span><Button className={'root-btn'} type={"link"} size={"small"} onClick={() => { setIsRootModalOpen(true) }}>New Root Directory</Button></div>}
+          type={"inner"}
+          styles={{header: {paddingLeft: '16px', paddingRight: '16px'}, body: {padding: '16px', height: '70vh', overflow: "scroll"}}}
+          extra={
+            <Button className={'root-btn'} type={'link'} icon={<ReloadOutlined />} onClick={getFileDirs}>Refresh</Button>
+          }
+        >
+          {treeDataStateLoading && <Spin wrapperClassName={'file-dir'}/>}
+          {!treeDataStateLoading && <DirectoryTree
+            multiple
+            defaultExpandAll
+            onSelect={onSelect}
+            onExpand={onExpand}
+            treeData={gernerateTreeData(treeDataState, {refreshFileList: getFileDirs})}
+            expandAction={'doubleClick'}
+          />}
+        </Card>
+        <Card
+          className={'file-preview'}
+          title={'Preview'}
+          type={"inner"}
+          styles={{header: {paddingLeft: '16px', paddingRight: '16px'}, body: {padding: '16px', height: '93%'}}}
+        >
+          <Spin spinning={previewDataLoading}>
+          <div className={'file-preview-container'}>
+            <Card
+              className={'metaText'}
+              title={'MetaText'}
+              style={previewData.metaText ? {} : {display: "none"}}
+              styles={{
+                  header: { paddingLeft: '16px', paddingRight: '16px' },
+                  body: { padding: '16px', maxHeight: '55vh', overflowY: 'auto' }
+                }}
+              >
+                <pre style={{ whiteSpace: 'pre-wrap', margin: 0 }}>
+                  {previewData.metaText}
+                </pre>
+              </Card>
+            <Card
+              className={'result'}
+              title={<div>File Content {previewData?.downloadUrl && <a href={previewData.downloadUrl + '?n=download'} download>&nbsp;&nbsp;Download</a>}</div>}
+              styles={{header: {paddingLeft: '16px', paddingRight: '16px'}, body: {padding: '16px'}}}
+            >
+              <div className={'result-preview-container'}>
+              {
+                previewData.type === '' &&
+                <Empty
+                  description={<Typography.Text style={{color: 'gray'}}>Please select a file in the directory to view the preview content</Typography.Text>}
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                />
+              }
+              {
+                ['csv', 'xlsx'].includes(previewData.type) &&
+                <Table
+                  dataSource={previewData.csvResult.dataSource}
+                  columns={previewData.csvResult.columns}
+                  style={{maxHeight: '55vh', overflowY: "scroll"}}
+                  size={"small"}
+                />
+              }
+              {
+                previewData.type === 'txt' &&
+                <div>{ previewData.txtResult }</div>
+              }
+              {
+                previewData.type === 'img' &&
+                <Image
+                  // width={200}
+                  src={previewData.imgResult}
+                />
+              }
+              </div>
+            </Card>
+          </div>
+          </Spin>
+        </Card>
+      </div>
+    </Card>
+      <Modal
+        title={'Create Root Directory'}
+        open={isRootModalOpen}
+        onCancel={() => {
+          setIsRootModalOpen(false)
+          setRootFolderName('')
+        }}
+        onOk={handleCreateRootFolder}
+      >
+        <span>Root Directory Name: &nbsp;&nbsp;</span>
+        <Input value={rootFolderName} onChange={(e) => setRootFolderName(e.target.value)} />
+      </Modal>
+    </>
+  )
+}
+
+export default memo(File)

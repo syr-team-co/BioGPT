@@ -1,0 +1,7 @@
+-r requirements.txt
+
+pytest==8.4.0
+ruff==0.11.7
+black==25.1.0
+pre-commit==4.2.0
+alembic==1.13.2

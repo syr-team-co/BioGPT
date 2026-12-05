@@ -1,0 +1,31 @@
+.code-block-container {
+  position: relative;
+  border-radius: 0.05rem;
+
+  .copy-button-style {
+    position: absolute;
+    top: 0.05rem;
+    right: 0.05rem;
+    font-size: 0.1rem !important;
+
+  }
+}
+
+pre {
+  margin: 0 0 !important;
+}
+
+.ant-collapse .ant-collapse-content>.ant-collapse-content-box {
+  padding: 0 0 !important;
+}
+
+.ant-collapse>.ant-collapse-item >.ant-collapse-header {
+  margin-top: 0.05rem !important;
+  padding: 0.06rem 0.08rem !important;
+  &[aria-expanded = "true"] {
+    padding-bottom: 0.02rem !important;
+  }
+}
+.ant-collapse-borderless >.ant-collapse-item:last-child {
+  margin-bottom: 0.05rem !important;
+}

@@ -1,0 +1,542 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Button,
+  Card,
+  Empty,
+  Input,
+  List,
+  message,
+  Modal,
+  Select,
+  Space,
+  Spin,
+  Tag,
+  Tooltip,
+  Typography,
+} from 'antd';
+import {
+  DashboardOutlined,
+  DatabaseOutlined,
+  EditOutlined,
+  ExperimentOutlined,
+  FolderOpenOutlined,
+  ReloadOutlined,
+} from '@ant-design/icons';
+import {
+  readProjectWorkspaceFolder,
+  writeProjectWorkspaceFolder,
+} from '../../utils/projectWorkspaceStorage';
+import './index.scss';
+
+const API_BASE_URL = (process.env.REACT_APP_API_BASE_URL || '').replace(/\/$/, '');
+const BioLabPage = React.lazy(() => import('../BioLab'));
+
+interface ProjectRecord {
+  project_id: string;
+  project_path: string;
+  metadata_version: number;
+  goal_version?: number;
+  name: string;
+  description?: string;
+  objective?: string | null;
+  objective_status?: string;
+  constraints?: string[];
+  status?: string;
+  domain_pack?: string;
+  progress?: {
+    total?: number;
+    completed?: number;
+    failed?: number;
+    blocked?: number;
+    running?: number;
+    percent?: number;
+  };
+  observer_revision?: number;
+  last_observed_at?: string | null;
+}
+
+interface ProjectTask {
+  task_id: string;
+  title?: string;
+  objective?: string;
+  instruction?: string;
+  status?: string;
+  task_version?: number;
+  expected_outputs?: string[];
+  specialist_instance_id?: string;
+  worker_name?: string;
+  summary?: string;
+  error?: string;
+  updated_at?: string;
+  artifacts?: ProjectArtifact[];
+}
+
+interface ProjectArtifact {
+  artifact_id: string;
+  name?: string;
+  path?: string;
+  task_id?: string;
+  exists?: boolean;
+  size_bytes?: number;
+}
+
+interface TimelineEvent {
+  event_id: string;
+  event_type: string;
+  subject_type?: string;
+  subject_id?: string;
+  occurred_at?: string;
+  severity?: string;
+  payload?: Record<string, unknown>;
+}
+
+interface ProjectWorkspaceData {
+  authority?: string;
+  schema: string;
+  project: ProjectRecord;
+  needs_your_decision: ProjectTask[];
+  in_progress: ProjectTask[];
+  recent_outcomes: ProjectTask[];
+  artifacts: ProjectArtifact[];
+  decisions: Array<Record<string, unknown>>;
+  timeline: TimelineEvent[];
+  health?: {
+    summary?: string;
+    health?: {
+      status?: string;
+      risk_count?: number;
+      blocker_count?: number;
+    };
+  };
+  resources?: {
+    counts?: {
+      specialists?: number;
+      sessions?: number;
+      runtimes?: number;
+      artifacts?: number;
+    };
+  };
+}
+
+interface ProjectOption {
+  label: string;
+  value: string;
+}
+
+interface SystemResourceSnapshot {
+  available?: boolean;
+  scope?: string;
+  cpu?: {
+    logical_cores?: number;
+    used_percent?: number;
+    available_percent?: number;
+  };
+  memory?: {
+    total_bytes?: number;
+    available_bytes?: number;
+    used_percent?: number;
+    available_percent?: number;
+  };
+}
+
+const projectNameFromPath = (path: string) => {
+  const parts = String(path || '').replace(/[\\/]+$/, '').split(/[\\/]/);
+  return parts[parts.length - 1] || 'Project';
+};
+
+const parseResponse = async (response: Response) => {
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || (payload?.code && Number(payload.code) >= 400)) {
+    throw new Error(payload?.msg || `Request failed (${response.status})`);
+  }
+  return payload;
+};
+
+const statusColor = (value?: string) => {
+  const status = String(value || '').toLowerCase();
+  if (['succeeded', 'complete', 'completed', 'stable'].includes(status)) return 'green';
+  if (['running', 'queued', 'ready', 'active'].includes(status)) return 'blue';
+  if (['awaiting_confirmation', 'proposed', 'attention'].includes(status)) return 'gold';
+  if (['blocked', 'failed', 'critical'].includes(status)) return 'red';
+  if (status === 'cancelled') return 'default';
+  return 'default';
+};
+
+const formatAvailableMemory = (bytes?: number) => {
+  const value = Number(bytes || 0);
+  if (!Number.isFinite(value) || value <= 0) return '—';
+  return `${(value / 1024 ** 3).toFixed(value >= 10 * 1024 ** 3 ? 0 : 1)} GB`;
+};
+
+const ProjectWorkspace: React.FC = () => {
+  const [projectPath, setProjectPath] = useState(() => readProjectWorkspaceFolder());
+  const [projectOptions, setProjectOptions] = useState<ProjectOption[]>(() => {
+    const current = readProjectWorkspaceFolder();
+    return current ? [{ label: projectNameFromPath(current), value: current }] : [];
+  });
+  const [projectsLoading, setProjectsLoading] = useState(false);
+  const [workspace, setWorkspace] = useState<ProjectWorkspaceData | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [actionKey, setActionKey] = useState('');
+  const [advancedMode, setAdvancedMode] = useState(false);
+  const [systemResources, setSystemResources] = useState<SystemResourceSnapshot | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editObjective, setEditObjective] = useState('');
+  const [editConstraints, setEditConstraints] = useState('');
+  const [editConfirmed, setEditConfirmed] = useState(true);
+
+  const loadProjects = useCallback(async () => {
+    setProjectsLoading(true);
+    try {
+      const payload = await fetch(`${API_BASE_URL}/api/files`).then(parseResponse);
+      const folders = Array.isArray(payload?.data?.files) ? payload.data.files : [];
+      const options = folders
+        .filter((item: any) => {
+          const name = String(item?.name || '').trim();
+          return name && !item?.isFile && !name.startsWith('.') && !name.startsWith('__');
+        })
+        .map((item: any) => ({
+          label: String(item.name).trim(),
+          value: String(item.path || '').replace(/\\/g, '/').replace(/\/$/, ''),
+        }))
+        .filter((item: ProjectOption) => item.value)
+        .sort((left: ProjectOption, right: ProjectOption) =>
+          left.label.localeCompare(right.label, undefined, { sensitivity: 'base' }),
+        );
+      setProjectOptions(options);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : 'Failed to load projects.');
+    } finally {
+      setProjectsLoading(false);
+    }
+  }, []);
+
+  const refresh = useCallback(async () => {
+    const path = projectPath.trim();
+    if (!path) {
+      setWorkspace(null);
+      return;
+    }
+    setLoading(true);
+    try {
+      const payload = await fetch(
+        `${API_BASE_URL}/api/projects/workspace?project_path=${encodeURIComponent(path)}&timeline_limit=30`,
+      ).then(parseResponse);
+      setWorkspace(payload?.data || null);
+      writeProjectWorkspaceFolder(path);
+    } catch (error) {
+      setWorkspace(null);
+      message.error(error instanceof Error ? error.message : 'Failed to load the project.');
+    } finally {
+      setLoading(false);
+    }
+  }, [projectPath]);
+
+  useEffect(() => {
+    void loadProjects();
+  }, [loadProjects]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    if (!advancedMode) return undefined;
+    let active = true;
+    const loadSystemResources = async () => {
+      try {
+        const payload = await fetch(`${API_BASE_URL}/api/worker/runtime_status`).then(parseResponse);
+        if (active) setSystemResources(payload?.data?.system_resources || null);
+      } catch {
+        if (active) setSystemResources(null);
+      }
+    };
+    void loadSystemResources();
+    const timer = window.setInterval(() => void loadSystemResources(), 5000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [advancedMode]);
+
+  const chooseProject = (path: string) => {
+    setWorkspace(null);
+    setAdvancedMode(false);
+    setProjectPath(path);
+    writeProjectWorkspaceFolder(path);
+  };
+
+  const openEditor = () => {
+    const project = workspace?.project;
+    if (!project) return;
+    setEditName(project.name || '');
+    setEditDescription(project.description || '');
+    setEditObjective(project.objective || '');
+    setEditConstraints((project.constraints || []).join('\n'));
+    setEditConfirmed(project.objective_status === 'confirmed');
+    setEditOpen(true);
+  };
+
+  const saveProject = async () => {
+    if (!workspace?.project || !editName.trim() || !editObjective.trim()) {
+      message.warning('Project name and objective are required.');
+      return;
+    }
+    setActionKey('save-project');
+    try {
+      await fetch(`${API_BASE_URL}/api/projects/current`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          project_path: projectPath.trim(),
+          name: editName.trim(),
+          description: editDescription.trim(),
+          objective: editObjective.trim(),
+          constraints: editConstraints.split('\n').map((item) => item.trim()).filter(Boolean),
+          objective_confirmed: editConfirmed,
+          expected_metadata_version: workspace.project.metadata_version,
+          expected_goal_version: workspace.project.goal_version,
+          actor_id: 'project-workspace',
+          idempotency_key: `project-workspace:objective:${workspace.project.observer_revision || 0}:${editObjective.trim()}`,
+        }),
+      }).then(parseResponse);
+      setEditOpen(false);
+      message.success('Project definition updated.');
+      await refresh();
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : 'Failed to update the project.');
+      await refresh();
+    } finally {
+      setActionKey('');
+    }
+  };
+
+  const decideTask = async (task: ProjectTask, decision: 'confirm' | 'decline') => {
+    const run = async () => {
+      const key = `${task.task_id}:${decision}`;
+      setActionKey(key);
+      try {
+        await fetch(
+          `${API_BASE_URL}/api/projects/tasks/${encodeURIComponent(task.task_id)}/${decision}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              project_path: projectPath.trim(),
+              actor_id: 'project-workspace',
+              reason: decision === 'confirm' ? 'Confirmed in Research Workspace' : 'Declined in Research Workspace',
+              expected_task_version: task.task_version,
+              idempotency_key: `project-workspace:${task.task_id}:${task.task_version || 0}:${decision}`,
+            }),
+          },
+        ).then(parseResponse);
+        message.success(decision === 'confirm' ? 'Task proposal confirmed.' : 'Task proposal declined.');
+        await refresh();
+      } catch (error) {
+        message.error(error instanceof Error ? error.message : 'Task decision failed.');
+        await refresh();
+      } finally {
+        setActionKey('');
+      }
+    };
+
+    if (decision === 'decline') {
+      Modal.confirm({
+        title: 'Decline this task proposal?',
+        content: 'The proposal will be retained in the project timeline as a cancelled execution record.',
+        okText: 'Decline proposal',
+        okButtonProps: { danger: true },
+        onOk: run,
+      });
+      return;
+    }
+    await run();
+  };
+
+  const healthStatus = workspace?.health?.health?.status || workspace?.project.status || 'idle';
+
+  if (advancedMode) {
+    return (
+      <div className="project-workspace-advanced">
+        <div className="project-workspace-advanced-bar">
+          <Space size={10}>
+            <Button onClick={() => setAdvancedMode(false)}>Back</Button>
+            <Typography.Text strong>{workspace?.project.name || 'Project'}</Typography.Text>
+            <div className="project-resource-meters" aria-label="Available system resources">
+              <Tooltip
+                title={`CPU available · ${systemResources?.cpu?.logical_cores || 0} logical cores visible to the runtime`}
+              >
+                <span className="project-resource-meter" aria-label="CPU available">
+                  <DashboardOutlined />
+                  <span>{systemResources?.available ? `${Math.round(Number(systemResources.cpu?.available_percent || 0))}%` : '—'}</span>
+                </span>
+              </Tooltip>
+              <Tooltip title="Memory available to the Docker/WSL runtime">
+                <span className="project-resource-meter" aria-label="Memory available">
+                  <DatabaseOutlined />
+                  <span>{systemResources?.available ? formatAvailableMemory(systemResources.memory?.available_bytes) : '—'}</span>
+                </span>
+              </Tooltip>
+            </div>
+          </Space>
+        </div>
+        <div className="project-workspace-advanced-body">
+          <React.Suspense fallback={<div className="project-workspace-loading"><Spin size="large" /></div>}>
+            <BioLabPage />
+          </React.Suspense>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="project-workspace">
+      <div className="project-workspace-topbar">
+        <div>
+          <Typography.Title level={2} style={{ margin: 0 }}>Research Workspace</Typography.Title>
+          <Typography.Text type="secondary">Choose a project and continue the work.</Typography.Text>
+        </div>
+        <Space wrap>
+          <Select
+            className="project-picker"
+            value={projectPath || undefined}
+            placeholder="Choose a project"
+            options={projectOptions}
+            loading={projectsLoading}
+            showSearch
+            optionFilterProp="label"
+            optionRender={(option) => String(option.label || '')}
+            notFoundContent={projectsLoading ? <Spin size="small" /> : 'No projects found'}
+            suffixIcon={<FolderOpenOutlined />}
+            onChange={chooseProject}
+          />
+          <Button
+            icon={<ReloadOutlined />}
+            loading={projectsLoading || loading}
+            onClick={() => {
+              void loadProjects();
+              void refresh();
+            }}
+          >Refresh</Button>
+          <Button type="primary" icon={<ExperimentOutlined />} disabled={!workspace} onClick={() => setAdvancedMode(true)}>Work on project</Button>
+        </Space>
+      </div>
+
+      {!projectPath.trim() ? (
+        <Card className="project-empty-card">
+          <Empty description="Choose a project to begin." />
+        </Card>
+      ) : loading && !workspace ? (
+        <div className="project-workspace-loading"><Spin size="large" /></div>
+      ) : workspace ? (
+        <>
+          <Card className="project-hero-card">
+            <div className="project-hero-main">
+              <div>
+                <Space wrap>
+                  <Typography.Title level={3} style={{ margin: 0 }}>{workspace.project.name}</Typography.Title>
+                  {['blocked', 'critical', 'attention'].includes(healthStatus) && <Tag color={statusColor(healthStatus)}>{healthStatus}</Tag>}
+                </Space>
+                <Typography.Paragraph className="project-description" type="secondary">
+                  {workspace.project.description || 'No project description yet.'}
+                </Typography.Paragraph>
+              </div>
+              <Button icon={<EditOutlined />} onClick={openEditor}>Edit project</Button>
+            </div>
+            <div className="project-objective">
+              <Typography.Text type="secondary">PROJECT GOAL</Typography.Text>
+              <Typography.Title level={4} style={{ margin: '6px 0 8px' }}>
+                {workspace.project.objective || 'Define the project objective before execution.'}
+              </Typography.Title>
+              <Space wrap>
+                {(workspace.project.constraints || []).map((constraint) => <Tag key={constraint}>{constraint}</Tag>)}
+              </Space>
+            </div>
+          </Card>
+
+          <div className="project-dashboard-grid">
+            <Card title="Next" className="project-section-card">
+              {workspace.needs_your_decision.length ? (
+                <List
+                  dataSource={workspace.needs_your_decision}
+                  renderItem={(task) => (
+                    <List.Item className="project-task-proposal">
+                      <div className="project-task-main">
+                        <Space wrap><Typography.Text strong>{task.title || task.task_id}</Typography.Text><Tag color="gold">{task.status}</Tag></Space>
+                        <Typography.Paragraph type="secondary" ellipsis={{ rows: 2 }}>{task.objective || task.instruction || 'No instruction recorded.'}</Typography.Paragraph>
+                        {!!task.expected_outputs?.length && <Typography.Text type="secondary">Expected: {task.expected_outputs.join(', ')}</Typography.Text>}
+                      </div>
+                      <Space>
+                        {workspace.authority === 'mapcore' ? <Button size="small" type="primary" onClick={() => setAdvancedMode(true)}>Review task card</Button> : <>
+                        <Button danger size="small" loading={actionKey === `${task.task_id}:decline`} disabled={Boolean(actionKey)} onClick={() => void decideTask(task, 'decline')}>Decline</Button>
+                        <Button type="primary" size="small" loading={actionKey === `${task.task_id}:confirm`} disabled={Boolean(actionKey)} onClick={() => void decideTask(task, 'confirm')}>Confirm</Button>
+                        </>}
+                      </Space>
+                    </List.Item>
+                  )}
+                />
+              ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Nothing needs your decision." />}
+            </Card>
+
+            <Card title="In progress" className="project-section-card">
+              {workspace.in_progress.length ? (
+                <List
+                  dataSource={workspace.in_progress.slice(0, 10)}
+                  renderItem={(task) => (
+                    <List.Item>
+                      <List.Item.Meta
+                        title={<Space wrap><Typography.Text>{task.title || task.task_id}</Typography.Text><Tag color={statusColor(task.status)}>{task.status}</Tag></Space>}
+                        description={task.specialist_instance_id || task.worker_name || task.objective || 'Specialist assignment pending'}
+                      />
+                    </List.Item>
+                  )}
+                />
+              ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No active execution right now." />}
+            </Card>
+
+            <Card title="Results" className="project-section-card">
+              {workspace.recent_outcomes.some((task) => !['cancelled', 'canceled'].includes(String(task.status || '').toLowerCase())) ? (
+                <List
+                  dataSource={workspace.recent_outcomes
+                    .filter((task) => !['cancelled', 'canceled'].includes(String(task.status || '').toLowerCase()))
+                    .slice(0, 10)}
+                  renderItem={(task) => (
+                    <List.Item>
+                      <List.Item.Meta
+                        title={<Space wrap><Typography.Text>{task.title || task.task_id}</Typography.Text><Tag color={statusColor(task.status)}>{task.status}</Tag></Space>}
+                        description={task.summary || task.error || `${task.artifacts?.length || 0} artifact(s) recorded`}
+                      />
+                    </List.Item>
+                  )}
+                />
+              ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Completed work will appear here." />}
+            </Card>
+          </div>
+        </>
+      ) : null}
+
+      <Modal
+        title="Project definition"
+        open={editOpen}
+        okText="Save project"
+        confirmLoading={actionKey === 'save-project'}
+        onOk={() => void saveProject()}
+        onCancel={() => setEditOpen(false)}
+      >
+        <Space direction="vertical" size={14} style={{ width: '100%' }}>
+          <div><Typography.Text strong>Project name</Typography.Text><Input value={editName} onChange={(event) => setEditName(event.target.value)} /></div>
+          <div><Typography.Text strong>Description</Typography.Text><Input.TextArea rows={2} value={editDescription} onChange={(event) => setEditDescription(event.target.value)} /></div>
+          <div><Typography.Text strong>Objective</Typography.Text><Input.TextArea rows={4} value={editObjective} onChange={(event) => setEditObjective(event.target.value)} /></div>
+          <div><Typography.Text strong>Constraints</Typography.Text><Input.TextArea rows={3} placeholder="One constraint per line" value={editConstraints} onChange={(event) => setEditConstraints(event.target.value)} /></div>
+          <Button type={editConfirmed ? 'primary' : 'default'} onClick={() => setEditConfirmed((current) => !current)}>
+            {editConfirmed ? 'Objective will be confirmed' : 'Save as draft objective'}
+          </Button>
+        </Space>
+      </Modal>
+    </div>
+  );
+};
+
+export default ProjectWorkspace;
