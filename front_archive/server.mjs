@@ -52,7 +52,7 @@ const server = http.createServer((req, res) => {
   const rawUrl = req.url || '/';
   if (rawUrl.startsWith('/api/api/')) {
     // Compatibility for older bundled UI code that already uses baseURL=/api
-    // while also passing paths like /api/chat/list.
+    // while also passing paths like /api/files.
     req.url = rawUrl.replace(/^\/api\/api/, '/api');
     proxy.web(req, res, { target: backendTarget });
     return;

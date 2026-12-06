@@ -60,28 +60,6 @@ def test_project_workspace_and_definition_routes(monkeypatch):
     assert ("workspace", "/project", 12) in service.calls
 
 
-def test_project_task_decision_routes(monkeypatch):
-    client, service = _client(monkeypatch)
-
-    confirmed = client.post(
-        "/api/projects/tasks/task_1/confirm",
-        json={"project_path": "/project", "expected_task_version": 2},
-    )
-    declined = client.post(
-        "/api/projects/tasks/task_2/decline",
-        json={"project_path": "/project", "reason": "not now"},
-    )
-    decided = client.post(
-        "/api/projects/decisions",
-        json={"project_path": "/project", "summary": "Use option A"},
-    )
-
-    assert confirmed.get_json()["data"]["task"]["status"] == "ready"
-    assert declined.get_json()["data"]["task"]["status"] == "cancelled"
-    assert decided.status_code == 201
-    assert [call[0] for call in service.calls] == ["confirm", "decline", "decision"]
-
-
 def test_project_routes_require_project_path(monkeypatch):
     client, _service = _client(monkeypatch)
 

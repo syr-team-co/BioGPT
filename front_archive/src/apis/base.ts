@@ -17,7 +17,7 @@ export class Request {
   instance: AxiosInstance;
   // 基础配置，url和超时时间
   baseConfig: AxiosRequestConfig = {
-    // API call sites already include the /api prefix (for example /api/chat/list).
+    // API call sites already include the /api prefix (for example /api/files).
     // Keeping baseURL empty avoids generating /api/api/... after rebuilds.
     baseURL: '',
     timeout: 1500000

@@ -3854,37 +3854,6 @@ def restart_execution_session(project_path: str, session_id: str, *, reason: str
     return session
 
 
-def interrupt_execution_session(project_path: str, session_id: str, *, reason: str = "") -> dict[str, Any]:
-    session = get_execution_session(project_path, session_id)
-    if not session:
-        raise ValueError(f"Execution session not found: {session_id}")
-    _mark_active_step_interrupted(project_path, session, status="interrupted", reason=(reason or "session interrupted"))
-    now = _utc_now()
-    session["status"] = "interrupted"
-    session["current_step_id"] = None
-    session["updated_at"] = now
-    session["last_activity_at"] = now
-    session["last_error"] = str(reason or "")
-    kernel_state = get_execution_session_kernel_state(project_path, session_id)
-    kernel_metadata = dict(kernel_state.get("metadata") or {}) if isinstance(kernel_state.get("metadata"), dict) else {}
-    kernel_metadata.pop("active_planned_step_index", None)
-    kernel_metadata.pop("active_planned_step_title", None)
-    _clear_dispatch_metadata(kernel_metadata)
-    kernel_state["metadata"] = kernel_metadata
-    kernel_state["status"] = "interrupted"
-    kernel_state["updated_at"] = now
-    _write_json_atomic(execution_session_kernel_state_path(project_path, session_id), kernel_state)
-    _write_json_atomic(execution_session_file_path(project_path, session_id), session)
-    _observe_session_safely(
-        "execution.session.interrupted",
-        project_path,
-        session,
-        reason=reason,
-    )
-    return session
-
-
-
 def _latest_running_step(steps: list[dict[str, Any]]) -> dict[str, Any] | None:
     for row in reversed(steps):
         if not isinstance(row, dict):

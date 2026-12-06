@@ -341,6 +341,3 @@ def start_runtime_idle_reaper() -> threading.Thread | None:
         _REAPER_THREAD.start()
         return _REAPER_THREAD
 
-
-def stop_runtime_idle_reaper() -> None:
-    _STOP_EVENT.set()

@@ -4,7 +4,6 @@ import { Spin } from 'antd';
 
 const AuthRoute = lazy(() => import('../components/AuthRoute'));
 const PageLayout = lazy(() => import('../pages'));
-const Chat = lazy(() => import('../pages/Chat'));
 const TaskStudio = lazy(() => import('../pages/TaskStudio'));
 const File = lazy(() => import('../pages/File'));
 const ProjectWorkspace = lazy(() => import('../pages/ProjectWorkspace'));
@@ -37,7 +36,7 @@ const router = createBrowserRouter([
       { path: 'error', element: wrap(<Error />) },
       // Compatibility paths are canonicalized by PageLayout while preserving query parameters.
       { path: 'projects', element: wrap(<ProjectWorkspace />) },
-      { path: 'chat', element: wrap(<Chat />) },
+      { path: 'chat', element: wrap(<TaskStudio />) },
       { path: 'biolab', element: wrap(<ProjectWorkspace />) },
       { path: 'worker-center', element: wrap(<SpecialistStudio />) },
       { path: 'workflow', element: wrap(<Workflow />) },

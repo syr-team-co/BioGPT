@@ -158,21 +158,6 @@ def load_profile_text(project_path: str) -> str:
     return ""
 
 
-def save_profile_text(project_path: str, content: str) -> str | None:
-    if not project_path:
-        return None
-    path = profile_path(project_path)
-    if not path:
-        return None
-    ensure_biolab_dir(project_path)
-    try:
-        with open(path, "w", encoding="utf-8") as fh:
-            fh.write(str(content or ""))
-        return path
-    except Exception:
-        return None
-
-
 def read_memory_summary(project_path: str) -> str:
     path = memory_summary_path(project_path)
     if path and os.path.exists(path):
@@ -182,21 +167,6 @@ def read_memory_summary(project_path: str) -> str:
         except Exception:
             return ""
     return ""
-
-
-def write_memory_summary(project_path: str, summary: str) -> str | None:
-    if not project_path:
-        return None
-    path = memory_summary_path(project_path)
-    if not path:
-        return None
-    ensure_biolab_dir(project_path)
-    try:
-        with open(path, "w", encoding="utf-8") as fh:
-            fh.write(str(summary or "").strip())
-        return path
-    except Exception:
-        return None
 
 
 def read_artifact_records(project_path: str, limit: int = 200) -> list[dict[str, Any]]:

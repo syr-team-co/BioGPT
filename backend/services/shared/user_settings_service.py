@@ -1351,11 +1351,6 @@ saved secret or named environment variable, not an empty Authorization header.
     return draft or _get_provider_api_key(provider_id, provider)
 
 
-def get_model_route_setting(role_id: str) -> dict[str, Any]:
-    routes = get_model_route_settings()
-    return routes.get(_normalize_role_id(role_id), {})
-
-
 def resolve_model_route(role_id: str) -> dict[str, Any]:
     safe_role_id = _normalize_role_id(role_id)
     routes = get_model_route_settings()

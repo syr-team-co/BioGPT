@@ -82,6 +82,3 @@ def actual_resources(conn, project_id, run_id, plan, *, user_references=()):
                              "usage_status": "read", "provided": False}
     return {"references": list(refs.values()), "skills": list(used_skills.values())}
 
-
-def actual_references(conn, project_id, run_id, plan):
-    return actual_resources(conn, project_id, run_id, plan)["references"]

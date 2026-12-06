@@ -506,10 +506,6 @@ class ContainerManager:
     def _set_worker_start_error(cls, message: str) -> None:
         cls._last_worker_start_error = str(message or "").strip()
 
-    @classmethod
-    def last_worker_base_build_error(cls) -> str:
-        """Return the most recent worker base image build diagnostic."""
-        return str(getattr(cls, "_last_worker_base_build_error", "") or "")
 
     @classmethod
     def _set_worker_base_build_error(cls, message: str) -> None:
@@ -963,9 +959,6 @@ class ContainerManager:
         output_gen = client.api.exec_start(exec_id, stream=True, demux=False)
         return exec_id, output_gen
 
-    @classmethod
-    def is_available(cls) -> bool:
-        return cls._get_client() is not None
 
     @classmethod
     def list_local_image_tags(cls, *, limit: int = 500) -> list[dict]:

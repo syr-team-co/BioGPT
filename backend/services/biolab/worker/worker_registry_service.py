@@ -415,10 +415,6 @@ def _snapshots_json_path(worker_id: int) -> str:
     return os.path.join(_worker_dir(worker_id), "snapshots.json")
 
 
-def _analysis_experience_path(worker_id: int) -> str:
-    return os.path.join(_worker_dir(worker_id), ".analysis_exp.md")
-
-
 def _skills_root(worker_id: int) -> str:
     path = os.path.join(_worker_dir(worker_id), "skills")
     os.makedirs(path, exist_ok=True)
@@ -777,20 +773,6 @@ def get_worker_runtime_settings(worker_id: int) -> dict[str, str]:
         value = str(runtime.get(key) or default_value).strip() or default_value
         settings[key] = value
     return settings
-
-
-def get_worker_context_settings(worker_id: int) -> dict[str, Any]:
-    """Return context/bootstrap settings from worker.json with defaults."""
-    try:
-        safe_worker_id = int(worker_id or 0)
-    except Exception:
-        safe_worker_id = 0
-    payload = _load_worker_payload(safe_worker_id) if safe_worker_id > 0 else None
-    context = _merge_worker_runtime_context(payload).get("context") or {}
-    files = context.get("bootstrap_files")
-    if not isinstance(files, list):
-        files = list(WORKER_CONTEXT_DEFAULTS["bootstrap_files"])
-    return {"bootstrap_files": [str(item) for item in files if str(item or "").strip()]}
 
 
 def _worker_from_payload(payload: dict[str, Any] | None) -> RegistryWorker | None:
@@ -2225,42 +2207,6 @@ def _builtin_worker_skills(worker_id: int) -> list[dict[str, Any]]:
         }
     )
     return records
-
-
-def append_analysis_experience_entry(*, worker_id: int, title: str, content: str, source: str | None = None) -> str:
-    safe_worker_id = int(worker_id or 0)
-    if safe_worker_id <= 0:
-        return ""
-    ensure_worker_openclaw_workspace(get_worker_record(safe_worker_id))
-    clean_title = str(title or "Analysis experience").strip() or "Analysis experience"
-    clean_content = str(content or "").strip()
-    if not clean_content:
-        clean_content = "-"
-    source_line = f"\n- Source: {str(source).strip()}" if source else ""
-    entry = "\n".join([
-        f"## {datetime.now().isoformat(timespec='seconds')} — {clean_title}",
-        source_line.strip(),
-        "",
-        clean_content,
-        "",
-    ]).strip() + "\n"
-    path = _analysis_experience_path(safe_worker_id)
-    if not os.path.exists(path):
-        _write_text_atomic(path, "# Analysis Experience\n\n")
-    current = _read_text_file(path).rstrip()
-    _write_text_atomic(path, current + "\n\n" + entry)
-    return path
-
-
-def read_analysis_experience(*, worker_id: int) -> str:
-    safe_worker_id = int(worker_id or 0)
-    if safe_worker_id <= 0:
-        return ""
-    ensure_worker_openclaw_workspace(get_worker_record(safe_worker_id))
-    path = _analysis_experience_path(safe_worker_id)
-    if not os.path.exists(path):
-        return ""
-    return _read_text_file(path)
 
 
 def list_worker_local_skills(worker_id: int) -> list[dict[str, Any]]:

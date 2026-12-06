@@ -42,21 +42,6 @@ def _client(monkeypatch):
     return app.test_client()
 
 
-def test_gateway_health_and_bindings_routes(monkeypatch):
-    client = _client(monkeypatch)
-
-    health = client.get("/api/gateway/health")
-    bindings = client.get("/api/gateway/bindings?project_path=/project")
-
-    assert health.status_code == 200
-    assert health.get_json()["data"]["binding_engine"] == "ready"
-    assert bindings.status_code == 200
-    assert bindings.get_json()["data"] == {
-        "project_id": "prj_test",
-        "bindings": [{"binding_id": "bnd_test"}],
-    }
-
-
 def test_gateway_bindings_route_requires_project(monkeypatch):
     client = _client(monkeypatch)
     response = client.get("/api/gateway/bindings")

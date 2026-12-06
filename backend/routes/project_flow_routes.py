@@ -15,11 +15,6 @@ from backend.services.biolab.project_finding_summary_service import (
     advance_finding_summary,
     reconcile_project_finding_summary,
 )
-from backend.services.biolab.project_flow_report_service import (
-    report_task_failure_payload,
-    report_task_start_payload,
-    report_task_success_payload,
-)
 from backend.services.biolab.project_flow_service import (
     annotate_plan_worker_model,
     build_plan_stream_response,
@@ -400,52 +395,3 @@ def project_flow_plan_stream():
         return response(bound)
     return build_plan_stream_response(request.args.get("folder", ""))
 
-
-@project_flow_bp.route("/scientific-findings", methods=["GET"])
-def project_scientific_findings():
-    folder = _folder_from_request()
-    if not folder:
-        return jsonify({"code": 400, "msg": "Folder required", "data": None}), 400
-    plan = load_plan_json(folder)
-    if not isinstance(plan, dict):
-        return jsonify({"code": 404, "msg": "Project plan not found", "data": None}), 404
-    ledger, changed = ensure_project_scientific_findings(folder, plan)
-    if changed:
-        save_plan_json(folder, plan)
-        publish_plan_update(folder, plan)
-    return jsonify({"code": 200, "msg": "ok", "data": ledger}), 200
-
-
-@project_flow_bp.route("/finding-summary/continue", methods=["POST"])
-def continue_finding_summary():
-    folder = _folder_from_request()
-    if not folder:
-        return jsonify({"code": 400, "msg": "Folder required", "data": None}), 400
-    summary = advance_finding_summary(folder)
-    if not isinstance(summary, dict):
-        return jsonify({"code": 404, "msg": "No finding summary to continue", "data": None}), 404
-    plan = load_plan_json(folder)
-    if isinstance(plan, dict):
-        publish_plan_update(folder, plan)
-        display_plan = annotate_plan_worker_model(plan)
-    else:
-        display_plan = {"finding_summary": summary, "nodes": []}
-    return jsonify({"code": 200, "msg": "Finding summary advanced", "data": display_plan}), 200
-
-
-@project_flow_bp.route("/report_task_start", methods=["POST"])
-def project_flow_report_task_start():
-    payload, status = report_task_start_payload(request.get_json(silent=True) or {})
-    return jsonify(payload), status
-
-
-@project_flow_bp.route("/report_task_failure", methods=["POST"])
-def project_flow_report_task_failure():
-    payload, status = report_task_failure_payload(request.get_json(silent=True) or {})
-    return jsonify(payload), status
-
-
-@project_flow_bp.route("/report_task_success", methods=["POST"])
-def project_flow_report_task_success():
-    payload, status = report_task_success_payload(request.get_json(silent=True) or {})
-    return jsonify(payload), status

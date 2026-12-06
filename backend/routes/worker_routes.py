@@ -33,11 +33,7 @@ from backend.services.biolab.project_flow_service import (
     persist_project_flow_delta,
     publish_plan_update,
 )
-from backend.services.biolab.task_capability_service import (
-    can_reuse_runtime_capability_preflight,
-    capability_preflight_block_message,
-    preflight_task_card_capabilities,
-)
+from backend.services.biolab.task_capability_service import capability_preflight_block_message, preflight_task_card_capabilities
 from backend.services.biolab.task_dependency_resolver_service import (
     dependency_readiness,
 )
@@ -115,43 +111,7 @@ from backend.services.biolab.worker.worker_profile_service import (
     list_package_profiles,
     upsert_package_profile,
 )
-from backend.services.biolab.worker.worker_registry_service import (
-    append_worker_install_record,
-    create_worker_workspace_entry,
-    create_worker_record,
-    delete_worker_workspace_entry,
-    delete_worker_local_skill,
-    delete_worker_record,
-    ensure_worker_openclaw_workspace,
-    find_worker_by_name,
-    get_worker_record,
-    get_worker_runtime_settings,
-    get_worker_stats,
-    get_worker_stats_map,
-    list_skill_cards,
-    read_experience_pack,
-    write_experience_pack,
-    append_experience_pack_entry,
-    append_analysis_experience_entry,
-    read_tool_notes,
-    list_worker_workspace_directory,
-    read_worker_workspace_file,
-    rename_worker_workspace_entry,
-    write_worker_workspace_file,
-    write_tool_notes,
-    list_worker_local_skills,
-    list_worker_skill_runs,
-    create_skill_card,
-    update_skill_card,
-    delete_skill_card,
-    promote_skill_card_to_local_skill,
-    list_worker_records,
-    list_workers_by_type,
-    update_worker_local_skill,
-    update_worker_record,
-    update_worker_snapshot_metadata,
-    latest_worker_snapshot_metadata,
-)
+from backend.services.biolab.worker.worker_registry_service import append_worker_install_record, create_worker_workspace_entry, create_worker_record, delete_worker_workspace_entry, delete_worker_local_skill, delete_worker_record, ensure_worker_openclaw_workspace, find_worker_by_name, get_worker_record, get_worker_runtime_settings, get_worker_stats, get_worker_stats_map, list_skill_cards, read_experience_pack, write_experience_pack, append_experience_pack_entry, read_tool_notes, list_worker_workspace_directory, read_worker_workspace_file, rename_worker_workspace_entry, write_worker_workspace_file, write_tool_notes, list_worker_local_skills, list_worker_skill_runs, create_skill_card, update_skill_card, delete_skill_card, promote_skill_card_to_local_skill, list_worker_records, list_workers_by_type, update_worker_local_skill, update_worker_record, update_worker_snapshot_metadata, latest_worker_snapshot_metadata
 from backend.services.biolab.worker.worker_registry_service import (
     pick_best_global_worker as pick_best_global_worker_registry,
 )
@@ -761,158 +721,6 @@ def _load_active_run_bundle(folder: str, explicit_run_id: int = 0) -> tuple[int,
     return safe_run_id, (bundle if isinstance(bundle, dict) else None)
 
 
-def _manual_execute_dependency_guard(data: dict[str, Any], run_id: int = 0) -> tuple[bool, dict[str, Any]]:
-    """Block manual task dispatch when declared upstream dependencies are unfinished."""
-    node_id = str((data or {}).get("task_id") or "").strip()
-    folder = str((data or {}).get("current_folder") or "").strip()
-    if not node_id or not folder:
-        return True, {}
-
-    dependencies: set[str] = set()
-    plan_data = _load_plan_for_folder(folder)
-    if isinstance(plan_data, dict):
-        for item in plan_data.get("nodes") or []:
-            if not isinstance(item, dict):
-                continue
-            if str(item.get("id") or "").strip() != node_id:
-                continue
-            for dep in item.get("dependencies") or []:
-                dep_id = str(dep or "").strip()
-                if dep_id:
-                    dependencies.add(dep_id)
-            break
-
-    active_run_id, active_bundle = _load_active_run_bundle(folder, run_id)
-    if isinstance(active_bundle, dict):
-        for edge in active_bundle.get("edges") or []:
-            if not isinstance(edge, dict):
-                continue
-            if str(edge.get("to") or "").strip() != node_id:
-                continue
-            dep_id = str(edge.get("from") or "").strip()
-            if dep_id:
-                dependencies.add(dep_id)
-
-    if not dependencies:
-        return True, {}
-
-    completed_ids: set[str] = set()
-    if isinstance(plan_data, dict):
-        for item in plan_data.get("nodes") or []:
-            if not isinstance(item, dict):
-                continue
-            item_id = str(item.get("id") or "").strip()
-            status = str(item.get("status") or "").strip().lower()
-            if item_id and status in {"success", "succeeded", "completed", "done"}:
-                completed_ids.add(item_id)
-
-    if isinstance(active_bundle, dict):
-        for item in active_bundle.get("nodes") or []:
-            if not isinstance(item, dict):
-                continue
-            item_id = str(item.get("id") or "").strip()
-            state = str(item.get("state") or "").strip().upper()
-            if item_id and state == "SUCCEEDED":
-                completed_ids.add(item_id)
-
-    unmet = sorted(dep_id for dep_id in dependencies if dep_id not in completed_ids)
-    if not unmet:
-        return True, {}
-
-    return False, {
-        "node_id": node_id,
-        "run_id": active_run_id or None,
-        "unmet_dependencies": unmet,
-        "completed_dependencies": sorted(dep_id for dep_id in dependencies if dep_id in completed_ids),
-    }
-
-
-def _execute_capability_guard(data: dict[str, Any], *, worker_id: int) -> tuple[bool, dict[str, Any]]:
-    folder = str(data.get("current_folder") or "").strip()
-    task_id = str(data.get("task_id") or "").strip()
-    if not folder or not task_id:
-        return True, {}
-    plan = _load_plan_for_folder(folder)
-    if not isinstance(plan, dict):
-        return True, {}
-    node = next(
-        (
-            item
-            for item in plan.get("nodes") or []
-            if isinstance(item, dict) and str(item.get("id") or "").strip() == task_id
-        ),
-        None,
-    )
-    if not isinstance(node, dict):
-        return True, {}
-    requirement_keys = ("required_packages", "required_skills", "required_tools")
-    if not any(isinstance(node.get(key), list) and node.get(key) for key in requirement_keys):
-        return True, {}
-    specialist_instance_id = str(
-        data.get("specialist_instance_id")
-        or node.get("selected_specialist_instance_id")
-        or ""
-    ).strip()
-    card = {
-        "target_worker": {
-            "worker_id": int(worker_id or 0),
-            "worker_name": str(data.get("worker_name") or node.get("selected_worker_name") or "").strip(),
-            "worker_type": str(data.get("worker_type") or node.get("worker_type") or "").strip(),
-            "roster_entry_id": str(data.get("selected_roster_entry_id") or node.get("selected_roster_entry_id") or "").strip(),
-            "specialist_instance_id": specialist_instance_id or None,
-        },
-        **{key: node.get(key) if isinstance(node.get(key), list) else [] for key in requirement_keys},
-    }
-    if isinstance(node.get("capability_preflight"), dict):
-        card["capability_preflight"] = node["capability_preflight"]
-    if can_reuse_runtime_capability_preflight(card, worker_id=int(worker_id or 0)):
-        return True, {
-            "task_id": task_id,
-            "capability_preflight": card["capability_preflight"],
-            "reused_preflight": True,
-            "message": "",
-        }
-    preflight = preflight_task_card_capabilities(
-        folder,
-        card,
-        force_runtime=True,
-        specialist_instance_id=(specialist_instance_id or None),
-    )
-    node["capability_preflight"] = preflight
-    auto_install_packages = [
-        dict(item)
-        for item in (preflight.get("auto_install_packages") or [])
-        if isinstance(item, dict) and str(item.get("name") or "").strip()
-    ]
-    if preflight.get("status") == "ready_after_install" and auto_install_packages:
-        data["runtime_dependency_setup_request"] = {
-            "schema_version": 1,
-            "task_id": task_id,
-            "worker_id": int(worker_id or 0),
-            "roster_entry_id": str(
-                data.get("selected_roster_entry_id")
-                or node.get("selected_roster_entry_id")
-                or ""
-            ).strip()
-            or None,
-            "specialist_instance_id": specialist_instance_id or None,
-            "packages": auto_install_packages,
-            "requested_at": int(time.time() * 1000),
-        }
-        node["runtime_dependency_setup"] = {
-            **data["runtime_dependency_setup_request"],
-            "status": "scheduled",
-        }
-    save_plan_json(folder, plan)
-    publish_plan_update(folder, plan)
-    return not bool(preflight.get("blocking")), {
-        "task_id": task_id,
-        "capability_preflight": preflight,
-        "runtime_dependency_setup_request": data.get("runtime_dependency_setup_request"),
-        "message": capability_preflight_block_message(preflight) if preflight.get("blocking") else "",
-    }
-
-
 def _payload_bool(value: Any, default: bool = False) -> bool:
     if value is None:
         return default
@@ -1385,27 +1193,6 @@ def _load_worker_task_logs(
         if isinstance(payload, dict):
             logs.append(payload)
     return logs
-
-
-def _extract_latest_script_snippet(task_logs: list[dict], max_lines: int = 42, max_chars: int = 2800) -> str:
-    latest_code = ""
-    for row in reversed(task_logs):
-        if str(row.get("type") or "").strip().lower() != "code":
-            continue
-        content = str(row.get("content") or "")
-        if content.strip():
-            latest_code = content
-            break
-    if not latest_code:
-        return ""
-    lines = latest_code.splitlines()
-    omitted = max(0, len(lines) - max_lines)
-    clipped = "\n".join(lines[:max_lines]).strip()
-    if len(clipped) > max_chars:
-        clipped = clipped[:max_chars].rstrip() + "\n..."
-    if omitted > 0:
-        clipped = clipped.rstrip() + f"\n# ... ({omitted} more lines omitted)"
-    return clipped
 
 
 def _collect_worker_assigned_tasks(
@@ -4274,12 +4061,6 @@ def _format_worker_chat_task_text(assigned_tasks: list[dict] | None, *, max_inst
     return "\n".join(task_lines) if task_lines else "- (no assigned task found)"
 
 
-def _normalize_project_awareness_status(raw_status: Any) -> str:
-    from backend.services.biolab.project_flow_service import normalize_project_awareness_status
-
-    return normalize_project_awareness_status(raw_status)
-
-
 def _build_worker_project_awareness_text(plan_data: dict | None, *, max_nodes: int = 18) -> str:
     return build_worker_project_awareness_text(plan_data, max_nodes=max_nodes)
 
@@ -4437,87 +4218,6 @@ def _build_worker_latest_result_digest_context(
         "# Latest Reviewed Execution Result\n"
         + json.dumps(compact, ensure_ascii=False, indent=2)
         + "\nAnswer follow-up questions from this reviewed result. If the requested detail is absent, say it was not established instead of inferring it from a file name."
-    )
-
-
-def _build_worker_active_execution_action_context(
-    execution_session_summary: dict[str, Any] | None,
-) -> str:
-    summary = (
-        execution_session_summary
-        if isinstance(execution_session_summary, dict)
-        else {}
-    )
-    all_actions = [
-        dict(action)
-        for action in list(summary.get("actions") or [])
-        if isinstance(action, dict)
-    ]
-    active_statuses = {
-        "awaiting_confirmation",
-        "confirmed",
-        "queued_resources",
-        "queued",
-        "running",
-        "reviewing",
-    }
-    terminal_statuses = {"completed", "needs_attention", "failed", "cancelled"}
-    active_actions = [
-        action
-        for action in all_actions
-        if str(action.get("status") or "").strip().lower() in active_statuses
-    ]
-    recent_terminal_actions = [
-        action
-        for action in all_actions
-        if str(action.get("status") or "").strip().lower() in terminal_statuses
-    ][-12:]
-    actions = active_actions + [
-        action
-        for action in recent_terminal_actions
-        if str(action.get("action_id") or "").strip()
-        not in {
-            str(active.get("action_id") or "").strip()
-            for active in active_actions
-        }
-    ]
-    if not actions:
-        return ""
-    compact = [
-        {
-            "execution_session_id": str(summary.get("session_id") or "").strip(),
-            "action_id": str(action.get("action_id") or "").strip(),
-            "task_no": str(action.get("task_no") or "").strip(),
-            "version": int(action.get("version") or 0),
-            "status": str(action.get("status") or "").strip().lower(),
-            "title": str(action.get("title") or "").strip(),
-            "output_dir": str(action.get("output_dir") or "").strip(),
-            "attempt_no": max(1, int(action.get("attempt_no") or 1)),
-            "dependencies": list(action.get("dependencies") or []),
-            "execution_run_id": action.get("execution_run_id"),
-            "base_execution_run_id": action.get("base_execution_run_id"),
-            "execution_intent": action.get("execution_intent"),
-            "delivery_version": action.get("delivery_version", 1),
-            "pause_state": action.get("pause_state"),
-            "pause_requested": action.get("pause_requested", False),
-            "output_files": list(action.get("output_files") or [])[:20],
-        }
-        for action in actions[-16:]
-    ]
-    return (
-        "# Authoritative Execution Actions for THIS Specialist ONLY (active and recent history)\n"
-        + json.dumps(compact, ensure_ascii=False, indent=2)
-        + "\nThese cards remain authoritative. You may propose one additional distinct "
-        "plan using submit_plan when the user asks for it. Reuse exact upstream output "
-        "paths in inputs so the platform derives dependencies. For modifications, use "
-        "project_tasks operation=plan_change with exact target_action_id, expected_target_version "
-        "and your proposal plus the user's request. Read the plan with project_tasks read_plan, "
-        "discuss in this Chat, then use the offered proposal schema: submit concise changes for a Task Unit, "
-        "not a rewritten full plan when changes.set/add/remove is available. The server assembles the plan for approval; "
-        "do not emit an execution_action replacement in parallel. For regenerating an unexecuted "
-        "plan use regenerate_plan. For unchanged rerun/continuation use the task card controls. "
-        "Never infer identities from title text or claim unconfirmed work has run. A new "
-        "independent deliverable uses submit_plan; the frontend displays that saved plan automatically."
     )
 
 
@@ -6341,53 +6041,6 @@ def _parse_worker_execution_action_repair(raw_text: str) -> dict[str, Any] | Non
     return None
 
 
-def _repair_worker_execution_action_once(
-    *,
-    client: OpenAI,
-    model_name: str,
-    system_prompt: str,
-    model_messages: list[dict[str, Any]],
-    raw_reply: str,
-    rejection_reason: str,
-) -> dict[str, Any] | None:
-    """Ask once for a corrected typed proposal without rerunning Worker tools."""
-
-    repair_instruction = (
-        "The platform rejected or could not find the ExecutionAction in your last "
-        f"reply. Reason: {rejection_reason}. Return JSON only, with one top-level "
-        "key named execution_action. Recreate the complete action required by the "
-        "ExecutionAction schema in the system prompt. Use execution_mode=tool_loop, "
-        "include the complete task plan, references, inputs, expected outputs, and "
-        "completion criteria, and do not include a staged Notebook or planned code. "
-        "Do not claim the action ran."
-    )
-    repair_messages = [
-        {"role": "system", "content": system_prompt},
-        *model_messages[-20:],
-        {"role": "assistant", "content": str(raw_reply or "")},
-        {"role": "user", "content": repair_instruction},
-    ]
-    kwargs: dict[str, Any] = {
-        "model": model_name,
-        "messages": repair_messages,
-        "response_format": {"type": "json_object"},
-    }
-    try:
-        completion = client.chat.completions.create(**kwargs)
-    except Exception as response_format_error:
-        log_warning(
-            "[ExecutionAction] JSON repair response_format unavailable:",
-            response_format_error,
-        )
-        kwargs.pop("response_format", None)
-        completion = client.chat.completions.create(**kwargs)
-    choice = completion.choices[0] if completion and completion.choices else None
-    repaired_message = choice.message if choice else None
-    return _parse_worker_execution_action_repair(
-        str(getattr(repaired_message, "content", "") or "")
-    )
-
-
 def _extract_roster_worker_entries(team_roster_raw) -> list[dict[str, Any]]:
     """Return distinct roster entries without collapsing different workers by type.
 
@@ -6640,158 +6293,6 @@ def recruit_worker_to_project(
     except Exception as e:
         log_warning("[Worker] recruit worker failed:", e)
         return {"ok": False, "code": 500, "msg": f"Failed to recruit worker: {e}"}
-
-
-def _persist_legacy_project_plan(folder: str, plan_data: dict, *, run_id: int = 0) -> None:
-    if not folder or not isinstance(plan_data, dict):
-        return
-    try:
-        from backend.models import ProjectPlanModel, WorkflowDefinitionModel, WorkflowRunModel
-
-        encoded_plan = json.dumps(plan_data, ensure_ascii=False)
-        legacy_plan = db.session.query(ProjectPlanModel).filter_by(project_path=folder).first()
-        if legacy_plan is None:
-            db.session.add(ProjectPlanModel(project_path=folder, plan_json=encoded_plan))
-        else:
-            legacy_plan.plan_json = encoded_plan
-
-        safe_run_id = int(run_id or 0)
-        if safe_run_id > 0:
-            run = db.session.query(WorkflowRunModel).filter_by(id=safe_run_id).first()
-            if run is not None:
-                definition = db.session.query(WorkflowDefinitionModel).filter_by(id=run.definition_id).first()
-                if definition is not None:
-                    definition.source_plan_json = json.loads(encoded_plan)
-        db.session.commit()
-    except Exception as exc:
-        try:
-            db.session.rollback()
-        except Exception:
-            pass
-        log_warning("[Worker API] legacy project plan sync failed:", exc)
-
-
-def _persist_worker_binding_for_execution(
-    *,
-    current_folder: str,
-    worker_type: str,
-    worker_record,
-    persona_prompt: str,
-    run_id: int = 0,
-    binding_source: str | None = None,
-    roster_entry_id: str | None = None,
-    task_id: str | None = None,
-) -> None:
-    folder = str(current_folder or "").strip()
-    worker_type_clean = str(worker_type or "").strip()
-    if not folder or not worker_type_clean or worker_record is None:
-        return
-
-    worker_id = int(getattr(worker_record, "id", 0) or 0)
-    if worker_id <= 0:
-        return
-
-    worker_name = str(getattr(worker_record, "worker_name", "") or "").strip() or f"Worker_{worker_type_clean}"
-    persona = str(persona_prompt or "").strip() or f"You are a helpful expert in {worker_type_clean}."
-    plan_changed = False
-    plan_data = None
-    try:
-        plan_data = _load_plan_for_folder(folder)
-        if plan_data is None:
-            # Do not seed an empty plan when this project already has a runtime
-            # bundle. During manual execution we may bind a worker before a
-            # legacy .biolab/plan.json exists; using an empty seed here would be
-            # persisted and then sync_run_plan_bundle() would wipe the run's task nodes.
-            seed_plan = None
-            try:
-                _seed_run_id, seed_bundle = _load_active_run_bundle(folder, explicit_run_id=run_id)
-                if isinstance(seed_bundle, dict):
-                    seed_definition = seed_bundle.get("definition") if isinstance(seed_bundle.get("definition"), dict) else {}
-                    seed_source_plan = seed_definition.get("source_plan_json") if isinstance(seed_definition, dict) else None
-                    if isinstance(seed_source_plan, dict) and isinstance(seed_source_plan.get("nodes"), list) and seed_source_plan.get("nodes"):
-                        seed_plan = json.loads(json.dumps(seed_source_plan))
-            except Exception as seed_err:
-                log_warning("[Worker API] active run seed plan load failed:", seed_err)
-            if seed_plan is None:
-                seed_plan = {"plan_name": "autobound-worker-plan", "nodes": [], "team_roster": []}
-            plan_data = seed_plan
-            plan_changed = True
-        elif not isinstance(plan_data, dict):
-            plan_data = {}
-
-        existing_roster = plan_data.get("team_roster")
-        next_roster, roster_changed = _upsert_worker_binding_entry(
-            existing_roster if isinstance(existing_roster, list) else [],
-            roster_entry_id=roster_entry_id,
-            worker_type=worker_type_clean,
-            worker_id=worker_id,
-            worker_name=worker_name,
-            persona_prompt=persona,
-            binding_source=binding_source,
-        )
-        if roster_changed:
-            plan_data["team_roster"] = next_roster
-            plan_changed = True
-
-        if ensure_plan_worker_binding(
-            project_path=folder,
-            worker_type=worker_type_clean,
-            worker_record=worker_record,
-            persona_prompt=persona,
-            binding_source=binding_source,
-            roster_entry_id=roster_entry_id,
-            task_id=task_id,
-        ):
-            loaded_plan = _load_plan_for_folder(folder)
-            if isinstance(loaded_plan, dict):
-                plan_data = loaded_plan
-            plan_changed = True
-
-        if isinstance(plan_data, dict):
-            # Re-apply after file/legacy sync helpers so stale plan sources cannot
-            # discard the binding we just resolved for this execution.
-            next_roster, roster_changed = _upsert_worker_binding_entry(
-                plan_data.get("team_roster") if isinstance(plan_data.get("team_roster"), list) else [],
-                roster_entry_id=roster_entry_id,
-                worker_type=worker_type_clean,
-                worker_id=worker_id,
-                worker_name=worker_name,
-                persona_prompt=persona,
-                binding_source=binding_source,
-            )
-            if roster_changed or plan_data.get("team_roster") != next_roster:
-                plan_data["team_roster"] = next_roster
-                plan_changed = True
-
-        if plan_changed and plan_data:
-            save_plan_json(folder, plan_data)
-            _persist_legacy_project_plan(folder, plan_data, run_id=run_id)
-
-        target_run_id, _active_bundle = _load_active_run_bundle(folder, explicit_run_id=run_id)
-        if plan_data:
-            sync_run_plan_bundle(
-                folder,
-                plan_data,
-                run_id=(target_run_id if target_run_id > 0 else None),
-                event_type="WORKER_BINDINGS_UPDATED",
-                node_id=(str(task_id or "").strip() or None),
-                payload_json={
-                    "source": "execute_task",
-                    "task_id": task_id,
-                    "roster_entry_id": roster_entry_id,
-                    "worker_type": worker_type_clean,
-                    "worker_id": worker_id,
-                },
-            )
-        if plan_changed and plan_data:
-                try:
-                    from backend.services.biolab.project_flow_service import publish_plan_update as _publish_plan_update
-
-                    _publish_plan_update(folder, plan_data)
-                except Exception as pub_err:
-                    log_warning("[Worker API] publish plan update failed:", pub_err)
-    except Exception as e:
-        log_warning("[Worker API] persist worker binding failed:", e)
 
 
 @worker_bp.route("/recommend", methods=["POST"])
@@ -9020,13 +8521,6 @@ def build_worker_base_image_endpoint():
     return jsonify({"code": status_code, "msg": result.get("msg") or ("ok" if result.get("success") else "failed"), "data": result}), status_code
 
 
-@worker_bp.route("/validate_task", methods=["POST"])
-def validate_worker_task_endpoint():
-    payload = request.get_json(silent=True) or {}
-    result = validate_worker_task_payload(payload)
-    return jsonify({"code": 200, "msg": "ok", "data": result}), 200
-
-
 def _capture_saved_specialist_environment(
     *,
     project_path: str,
@@ -10451,22 +9945,6 @@ def _build_worker_chat_response_data(
         "worker_name": str(worker_name or "").strip() or None,
         "context_tokens": context_tokens,
         "execution_session": execution_session,
-    }
-
-
-def _is_execution_action_confirmation_text(message: str) -> bool:
-    compact = re.sub(
-        r"[\s,，。.!！?？:：;；、]+",
-        "",
-        str(message or "").strip().lower(),
-    )
-    return compact in {
-        "确认",
-        "确认执行",
-        "同意执行",
-        "confirm",
-        "confirmed",
-        "approve",
     }
 
 
@@ -15380,80 +14858,6 @@ def _train_chat_package_profile_reply(
     return _train_chat_llm_unavailable_reply("empty package-profile reply", user_message=user_message)
 
 
-def _format_train_chat_local_skill_rows(skills: list[dict[str, Any]]) -> str:
-    lines: list[str] = []
-    for idx, skill in enumerate(skills, 1):
-        skill_id = str(skill.get("id") or "").strip()
-        title = str(skill.get("display_name") or skill_id or "skill").strip()
-        description = str(skill.get("description") or "").replace("\n", " ").strip()
-        source_doc = skill.get("source") if isinstance(skill.get("source"), dict) else {}
-        source = str(
-            skill.get("source_slug")
-            or source_doc.get("slug")
-            or source_doc.get("repo_url")
-            or source_doc.get("source_type")
-            or skill.get("source_kind")
-            or "worker-local"
-        ).strip()
-        status = "disabled" if skill.get("enabled") is False else "active"
-        if len(description) > 260:
-            description = description[:260] + "..."
-        lines.append(
-            f"{idx}. Active Skill id={skill_id or '-'} status={status}\n"
-            f"   Name: {title or '-'}\n"
-            f"   Source: {source or '-'}\n"
-            f"   Description: {description or '-'}"
-        )
-    return "\n".join(lines)
-
-
-def _format_train_chat_skill_card_rows(cards: list[Any]) -> str:
-    lines: list[str] = []
-    for idx, card in enumerate(cards, 1):
-        title = str(getattr(card, "title", "") or "").strip()
-        summary = str(getattr(card, "summary", "") or "").replace("\n", " ").strip()
-        skill_type = str(getattr(card, "skill_type", "") or "analysis").strip()
-        status = str(getattr(card, "status", "") or "draft").strip()
-        steps = getattr(card, "steps_json", None) or []
-        packages = getattr(card, "recommended_packages_json", None) or []
-        outputs = getattr(card, "outputs_json", None) or []
-        if len(summary) > 260:
-            summary = summary[:260] + "..."
-        step_preview = " → ".join(str(x) for x in steps[:6]) if steps else "-"
-        lines.append(
-            f"{idx}. Skill Card id={getattr(card, 'id', '')} type={skill_type} status={status}\n"
-            f"   Title: {title or '-'}\n"
-            f"   Summary: {summary or '-'}\n"
-            f"   Workflow: {step_preview}\n"
-            f"   Packages: {', '.join(str(x) for x in packages[:8]) if packages else '-'}\n"
-            f"   Outputs: {', '.join(str(x) for x in outputs[:6]) if outputs else '-'}"
-        )
-    return "\n".join(lines)
-
-
-def _train_chat_list_worker_skills(worker_id: int, limit: int = 12) -> tuple[bool, str]:
-    safe_limit = max(1, min(int(limit or 12), 50))
-    local_rows = list_worker_local_skills(worker_id)[:safe_limit]
-    card_rows = list_skill_cards(worker_db_id=worker_id, limit=safe_limit)
-    sections: list[str] = []
-    if local_rows:
-        sections.append("Active worker-local skills:\n" + _format_train_chat_local_skill_rows(local_rows))
-    if card_rows:
-        sections.append("Skill cards / drafts:\n" + _format_train_chat_skill_card_rows(card_rows))
-    if not sections:
-        return True, "No active worker-local skills or skill cards are recorded for this worker yet."
-    return True, "\n\n".join(sections)
-
-
-def _train_chat_list_experience_pack(worker_id: int, limit: int = 12) -> tuple[bool, str]:
-    content = read_experience_pack(worker_db_id=worker_id, include_legacy_cards=True).strip()
-    if not content:
-        return True, "No experience pack notes are recorded for this worker yet."
-    if len(content) > 6000:
-        content = content[:6000].rstrip() + "\n\n[... truncated experience pack ...]"
-    return True, content
-
-
 TRAIN_CHAT_R_MISSING_SENTINEL = "__TRAIN_CHAT_R_RUNTIME_MISSING__"
 TRAIN_CHAT_CONDA_MISSING_SENTINEL = "__TRAIN_CHAT_CONDA_RUNTIME_MISSING__"
 TRAIN_CHAT_NO_SNAPSHOT_SENTINEL = "__TRAIN_CHAT_NO_WORKER_IMAGE_SNAPSHOT__"
@@ -15520,8 +14924,6 @@ def _build_conda_manager_command(subcommand: str, packages: list[str], *, includ
         missing_manager_clause=f"echo {TRAIN_CHAT_CONDA_MISSING_SENTINEL}; exit 4;",
     )
 
-def _build_conda_install_command(packages: list[str]) -> str:
-    return _build_conda_manager_command("install", packages, include_bio_channels=True)
 
 
 def _build_conda_uninstall_command(packages: list[str]) -> str:
@@ -15546,14 +14948,6 @@ def _build_python_module_command(module: str, args: list[str], *, fallback_on_fa
         f"python {command}; "
         "fi"
     )
-
-
-def _build_pip_install_command(packages: list[str]) -> str:
-    return _build_python_module_command("pip", ["install", "--no-cache-dir", *packages])
-
-
-def _build_pip_uninstall_command(packages: list[str]) -> str:
-    return _build_python_module_command("pip", ["uninstall", "-y", *packages])
 
 
 def _build_pip_show_command(package_name: str) -> str:
@@ -15660,42 +15054,6 @@ def _worker_recorded_environment_snapshot(worker) -> str:
 def _worker_has_environment_snapshot(worker) -> bool:
     image_id = _worker_recorded_environment_snapshot(worker)
     return bool(image_id and ContainerManager.image_exists(image_id))
-
-
-def _train_chat_no_snapshot_hint(worker) -> str:
-    """Return the Train Chat no-snapshot sentinel when a worker lacks a usable saved image."""
-    image_id = _worker_recorded_environment_snapshot(worker)
-    if image_id and not _worker_has_environment_snapshot(worker):
-        return f"{TRAIN_CHAT_IMAGE_FALLBACK_SENTINEL}\nrequested_image={image_id}\nrunning_image=not available\nfallback_reason=saved worker image is recorded but missing from local Docker\n"
-    return f"{TRAIN_CHAT_NO_SNAPSHOT_SENTINEL}\n" if not image_id else ""
-
-
-def _build_r_package_list_command() -> str:
-    r_expr = (
-        'ip <- installed.packages(); '
-        'cat(paste(ip[, "Package"], ip[, "Version"], sep="=="), sep="\\n")'
-    )
-    safe_expr = shlex.quote(r_expr)
-    rscript_branches = [
-        "command -v Rscript >/dev/null 2>&1; then Rscript",
-        f"test -x {CANONICAL_CONDA_PREFIX}/bin/Rscript; then {CANONICAL_CONDA_PREFIX}/bin/Rscript",
-        "test -x /opt/conda/bin/Rscript; then /opt/conda/bin/Rscript",
-        "test -x /workspace/miniforge3/bin/Rscript; then /workspace/miniforge3/bin/Rscript",
-        "test -x /workspace/miniconda3/bin/Rscript; then /workspace/miniconda3/bin/Rscript",
-        "test -x /usr/local/bin/Rscript; then /usr/local/bin/Rscript",
-        "test -x /usr/bin/Rscript; then /usr/bin/Rscript",
-    ]
-    r_branches = [
-        "command -v R >/dev/null 2>&1; then R -q",
-        f"test -x {CANONICAL_CONDA_PREFIX}/bin/R; then {CANONICAL_CONDA_PREFIX}/bin/R -q",
-        "test -x /opt/conda/bin/R; then /opt/conda/bin/R -q",
-        "test -x /workspace/miniforge3/bin/R; then /workspace/miniforge3/bin/R -q",
-        "test -x /workspace/miniconda3/bin/R; then /workspace/miniconda3/bin/R -q",
-        "test -x /usr/local/bin/R; then /usr/local/bin/R -q",
-        "test -x /usr/bin/R; then /usr/bin/R -q",
-    ]
-    branches = [f"{branch} -e {safe_expr}" for branch in rscript_branches] + [f"{branch} -e {safe_expr}" for branch in r_branches]
-    return f"if {'; elif '.join(branches)}; else echo {TRAIN_CHAT_R_MISSING_SENTINEL}; exit 3; fi"
 
 
 def _message_looks_chinese(text: str) -> bool:
@@ -16369,346 +15727,6 @@ def _start_train_chat_worker_container(worker_id: int, worker: Any, work_dir: st
     return WorkerRuntime.start_container(worker_id, worker=worker, host_work_dir=work_dir)
 
 
-def _train_chat_save_annotation(parsed: dict, worker_id: int, work_dir: str) -> tuple[bool, str]:
-    """Persist an explicit Train Chat analysis-experience note without creating legacy cards."""
-    note = str(parsed.get("note") or "").strip()
-    if not note:
-        return False, "No note content to save."
-    try:
-        path = append_analysis_experience_entry(
-            worker_id=worker_id,
-            title="Analysis experience",
-            content=note,
-            source="train_chat_annotate",
-        )
-        return True, f"[Analysis experience saved]\nAnalysis experience log: {path}\n{note}"
-    except Exception as e:
-        return False, f"Failed to save analysis experience: {e}"
-
-
-def _normalize_train_chat_skill_id(value: Any) -> str:
-    """Normalize a Train Chat skill id without allowing path-like values."""
-    raw = str(value or "").strip().lower()
-    clean = re.sub(r"[^a-z0-9_.-]+", "-", raw).strip(".-_")
-    return clean[:96]
-
-
-def _find_train_chat_active_skill(worker_id: int, skill_id: str) -> dict[str, Any] | None:
-    target = _normalize_train_chat_skill_id(skill_id)
-    if not target:
-        return None
-    for record in list_worker_local_skills(int(worker_id or 0)):
-        record_id = _normalize_train_chat_skill_id(record.get("id"))
-        display = _normalize_train_chat_skill_id(record.get("display_name"))
-        if target in {record_id, display} and bool(record.get("enabled", True)) and bool(record.get("visible_to_worker", True)):
-            return record
-    return None
-
-
-def _normalize_self_improvement_event_type(value: Any, *, skill_input: str = "") -> str:
-    event_type = str(value or "").strip().lower()
-    aliases = {
-        "correction": "correction",
-        "correct": "correction",
-        "纠错": "correction",
-        "更正": "correction",
-        "error": "error",
-        "failure": "error",
-        "失败": "error",
-        "报错": "error",
-        "feature": "feature_request",
-        "feature_request": "feature_request",
-        "能力缺失": "feature_request",
-        "best_practice": "best_practice",
-        "lesson": "best_practice",
-        "经验": "best_practice",
-        "memory": "memory",
-        "记忆": "memory",
-    }
-    if event_type in aliases:
-        return aliases[event_type]
-    text = str(skill_input or "").lower()
-    if any(marker in text for marker in ("错", "不对", "纠正", "更正", "wrong", "actually")):
-        return "correction"
-    if any(marker in text for marker in ("失败", "报错", "error", "failed", "failure", "exception")):
-        return "error"
-    if any(marker in text for marker in ("不会", "不能", "缺", "missing", "feature", "capability")):
-        return "feature_request"
-    if any(marker in text for marker in ("记住", "记一下", "remember", "memory")):
-        return "memory"
-    return "general"
-
-
-def _self_improvement_log_file_for_event(event_type: str) -> str:
-    if event_type == "error":
-        return "ERRORS.md"
-    if event_type == "feature_request":
-        return "FEATURE_REQUESTS.md"
-    return "LEARNINGS.md"
-
-
-def _self_improvement_entry_id(event_type: str) -> str:
-    prefix = {"error": "ERR", "feature_request": "FEAT"}.get(event_type, "LRN")
-    return f"{prefix}-{datetime.now().strftime('%Y%m%d')}-{uuid.uuid4().hex[:3].upper()}"
-
-
-def _self_improvement_learning_entry(*, event_type: str, title: str, skill_input: str, skill_id: str) -> str:
-    entry_id = _self_improvement_entry_id(event_type)
-    logged = datetime.now().isoformat(timespec="seconds")
-    priority = "high" if event_type in {"correction", "error"} else "medium"
-    area = "workercenter"
-    if event_type == "feature_request":
-        return "\n".join([
-            f"## [{entry_id}] worker_skill_feature_request",
-            "",
-            f"**Logged**: {logged}",
-            f"**Priority**: {priority}",
-            "**Status**: pending",
-            f"**Area**: {area}",
-            "",
-            "### Requested Capability",
-            skill_input,
-            "",
-            "### User Context",
-            f"Recorded by worker-local skill `{skill_id}` from Package Manager Train Chat.",
-            "",
-            "### Suggested Implementation",
-            "Use this request when improving the worker or Package Manager behavior.",
-            "",
-            "### Metadata",
-            "- Frequency: first_time",
-            f"- Related Features: {skill_id}",
-            "",
-            "---",
-            "",
-        ])
-    if event_type == "error":
-        return "\n".join([
-            f"## [{entry_id}] worker_skill_error",
-            "",
-            f"**Logged**: {logged}",
-            f"**Priority**: {priority}",
-            "**Status**: pending",
-            f"**Area**: {area}",
-            "",
-            "### Summary",
-            title,
-            "",
-            "### Error",
-            "```text",
-            skill_input,
-            "```",
-            "",
-            "### Context",
-            f"Recorded by worker-local skill `{skill_id}` from Package Manager Train Chat.",
-            "",
-            "### Suggested Fix",
-            "Review this failure before handling similar worker requests.",
-            "",
-            "### Metadata",
-            "- Reproducible: unknown",
-            f"- Related Skill: {skill_id}",
-            "",
-            "---",
-            "",
-        ])
-    return "\n".join([
-        f"## [{entry_id}] {event_type}",
-        "",
-        f"**Logged**: {logged}",
-        f"**Priority**: {priority}",
-        "**Status**: pending",
-        f"**Area**: {area}",
-        "",
-        "### Summary",
-        title,
-        "",
-        "### Details",
-        skill_input,
-        "",
-        "### Suggested Action",
-        "Use this learning when handling similar future Package Manager or WorkerCenter requests.",
-        "",
-        "### Metadata",
-        "- Source: worker_train_chat",
-        f"- Related Skill: {skill_id}",
-        f"- Tags: self-improvement,{event_type}",
-        "",
-        "---",
-        "",
-    ])
-
-
-def _append_worker_self_improvement_learning(*, worker_id: int, event_type: str, title: str, skill_input: str, skill_id: str) -> str:
-    """Append a self-improvement entry to the worker workspace .learnings directory."""
-    from backend.services.biolab.worker import worker_registry_service as registry_service
-
-    worker_dir = Path(registry_service.PROJECT_ROOT) / "instance" / "biolab_registry" / "workers" / str(max(0, int(worker_id or 0)))
-    learnings_dir = worker_dir / ".learnings"
-    learnings_dir.mkdir(parents=True, exist_ok=True)
-    target = learnings_dir / _self_improvement_log_file_for_event(event_type)
-    if not target.exists():
-        target.write_text(f"# {target.stem.replace('_', ' ').title()}\n\n", encoding="utf-8")
-    entry = _self_improvement_learning_entry(event_type=event_type, title=title, skill_input=skill_input, skill_id=skill_id)
-    with target.open("a", encoding="utf-8") as fh:
-        fh.write(entry)
-    return str(target)
-
-
-def _train_chat_use_self_improvement_skill(
-    *,
-    parsed: dict,
-    worker_id: int,
-    worker_type: str,
-    work_dir: str,
-    user_message: str,
-    skill_record: dict[str, Any],
-) -> tuple[bool, str]:
-    """Execute the worker-local self-improvement skill for Train Chat.
-
-    OpenClaw's self-improvement skill writes structured learning logs under
-    ``.learnings/``. For a saved worker, also keep an experience card so
-    downstream Worker Chat/Package Manager context can see the learning.
-    """
-    skill_input = str(parsed.get("skill_input") or parsed.get("note") or user_message or "").strip()
-    if not skill_input:
-        return False, "No skill_input content to record."
-    event_type = _normalize_self_improvement_event_type(parsed.get("skill_event_type"), skill_input=skill_input)
-    skill_id = str(skill_record.get("id") or "self-improvement").strip() or "self-improvement"
-    title_map = {
-        "correction": "Self-improvement correction",
-        "error": "Self-improvement error learning",
-        "feature_request": "Self-improvement feature request",
-        "best_practice": "Self-improvement best practice",
-        "memory": "Self-improvement memory note",
-        "general": "Self-improvement learning",
-    }
-    title = title_map.get(event_type, "Self-improvement learning")
-    body = "\n".join([
-        f"**Skill**: {skill_id}",
-        f"**Event type**: {event_type}",
-        "**Source**: Package Manager Train Chat",
-        "",
-        "### User / learning input",
-        skill_input,
-        "",
-        "### Suggested follow-up",
-        "Use this learning when handling similar future Package Manager or WorkerCenter requests.",
-    ]).strip()
-    try:
-        learning_path = _append_worker_self_improvement_learning(
-            worker_id=worker_id,
-            event_type=event_type,
-            title=title,
-            skill_input=skill_input,
-            skill_id=skill_id,
-        )
-        return True, f"[Skill used: {skill_id}]\nEvent type: {event_type}\nLearning log: {learning_path}\n{skill_input}"
-    except Exception as exc:
-        return False, f"Failed to execute skill {skill_id}: {exc}"
-
-
-def _train_chat_skill_ref_from_parsed(parsed: dict, *, user_message: str = "") -> str:
-    """Return the ClawHub/AgentSkill reference selected by Train Chat."""
-    for key in ("skill_ref", "clawhub_ref", "install_command", "url", "link", "slug", "skill_slug", "prompt"):
-        value = str(parsed.get(key) or "").strip()
-        if value:
-            return value
-    return str(user_message or "").strip()
-
-
-def _train_chat_install_skill(parsed: dict, worker_id: int, *, user_message: str = "") -> tuple[bool, str]:
-    """Install/import a worker-local ClawHub AgentSkill without starting the worker container."""
-    skill_ref = _train_chat_skill_ref_from_parsed(parsed, user_message=user_message)
-    if not skill_ref:
-        return False, "No skill_ref specified."
-    parsed["skill_ref"] = skill_ref
-    result = import_clawhub_skill_for_worker(
-        worker_id=worker_id,
-        slug=skill_ref,
-        version=str(parsed.get("version") or "").strip() or None,
-        tag=str(parsed.get("tag") or "latest").strip() or "latest",
-        base_url=str(parsed.get("base_url") or "").strip() or None,
-        skill_name=str(parsed.get("skill_name") or parsed.get("display_name") or "").strip() or None,
-    )
-    if not isinstance(result, dict) or not result.get("ok"):
-        return False, str((result or {}).get("msg") or "Failed to install worker skill.")
-    skill = _serialize_worker_local_skill(result)
-    skill_id = str(skill.get("id") or result.get("id") or "").strip()
-    display_name = str(skill.get("display_name") or result.get("display_name") or skill_id).strip()
-    source_slug = str(skill.get("source_slug") or result.get("slug") or skill_ref).strip()
-    if skill_id:
-        parsed["skill_id"] = skill_id
-    return True, "\n".join([
-        "[Worker skill installed]",
-        f"skill_id={skill_id}" if skill_id else "skill_id=unknown",
-        f"name={display_name}" if display_name else "name=unknown",
-        f"source={source_slug}" if source_slug else "source=unknown",
-    ])
-
-
-def _train_chat_use_analysis_experience_skill(
-    *,
-    parsed: dict,
-    worker_id: int,
-    user_message: str,
-    skill_record: dict[str, Any],
-) -> tuple[bool, str]:
-    skill_input = str(parsed.get("skill_input") or parsed.get("note") or user_message or "").strip()
-    if not skill_input:
-        return False, "No skill_input content to record."
-    title = str(parsed.get("title") or parsed.get("experience_title") or "Analysis experience").strip() or "Analysis experience"
-    skill_id = str(skill_record.get("id") or "analysis-experience").strip() or "analysis-experience"
-    try:
-        path = append_analysis_experience_entry(
-            worker_id=worker_id,
-            title=title,
-            content=skill_input,
-            source=f"skill:{skill_id}",
-        )
-        return True, f"[Skill used: {skill_id}]\nAnalysis experience log: {path}\n{skill_input}"
-    except Exception as exc:
-        return False, f"Failed to execute skill {skill_id}: {exc}"
-
-
-def _train_chat_use_skill(parsed: dict, worker_id: int, work_dir: str, *, user_message: str = "") -> tuple[bool, str]:
-    """Execute an active worker-local skill selected by the Package Manager LLM."""
-    requested_skill_id = str(parsed.get("skill_id") or "").strip()
-    if not requested_skill_id:
-        return False, "No skill_id specified."
-    skill_record = _find_train_chat_active_skill(worker_id, requested_skill_id)
-    if not skill_record:
-        return False, f"Active worker-local skill not found: {requested_skill_id}"
-    worker = get_worker_record(worker_id)
-    worker_type = str(worker.worker_type or "") if worker else ""
-    skill_id = str(skill_record.get("id") or requested_skill_id).strip()
-    normalized_id = _normalize_train_chat_skill_id(skill_id)
-    if normalized_id == "analysis-experience":
-        return _train_chat_use_analysis_experience_skill(
-            parsed=parsed,
-            worker_id=worker_id,
-            user_message=user_message,
-            skill_record=skill_record,
-        )
-    if normalized_id == "self-improvement":
-        return _train_chat_use_self_improvement_skill(
-            parsed=parsed,
-            worker_id=worker_id,
-            worker_type=worker_type,
-            work_dir=work_dir,
-            user_message=user_message,
-            skill_record=skill_record,
-        )
-
-    skill_input = str(parsed.get("skill_input") or parsed.get("note") or user_message or "").strip()
-    if not skill_input:
-        return False, "No skill_input content to record."
-    # Generic reference skills are prompt/context skills. Do not create legacy
-    # experience cards as an implicit side effect; tool-specific built-ins own
-    # their own persistence (for example analysis-experience -> .analysis_exp.md).
-    return True, f"[Skill used: {skill_id}]\n{skill_input}"
-
-
 def _train_chat_start_package_job(container, *, worker_id: int, packages: list[str], method: str, cmd: str, work_dir: str) -> str:
     """Start a background Train Chat package-management job and return its marker."""
     job_id = _new_train_chat_job_id(worker_id)
@@ -16796,88 +15814,6 @@ def _train_chat_shell_should_background(shell_cmd: str) -> bool:
     return False
 
 
-def _train_chat_start_shell_job(container, *, worker_id: int, cmd: str, user_message: str = "", history: list[dict] | None = None) -> str:
-    """Start a background Train Chat shell job and return its marker."""
-    job_id = _new_train_chat_job_id(worker_id)
-    _TRAIN_JOBS[job_id] = _train_chat_job_record(
-        status="running", output="", success=None,
-        packages=[], method="shell", action="shell",
-        worker_id=worker_id, pidfile=_train_chat_job_pidfile(job_id),
-    )
-    _TRAIN_JOBS[job_id]["command"] = cmd
-    _TRAIN_JOBS[job_id]["started_at"] = datetime.now().isoformat(timespec="seconds")
-    _TRAIN_JOBS[job_id]["runtime_state_snapshot"] = WorkerRuntime.load_state(worker_id, container=container, allow_stale=True) or {}
-    t = _threading.Thread(
-        target=_train_run_shell_job,
-        args=(job_id, container, cmd, worker_id, user_message, history or []),
-        daemon=True,
-    )
-    t.start()
-    return f"__JOB__{job_id}"
-
-
-def _build_train_chat_package_mutation_command(action: str, method: str, packages: list[str]) -> str:
-    """Return the install/uninstall command for a Train Chat package action."""
-    if action == "install":
-        return _build_install_command(method, packages)
-    if method == "conda":
-        return _build_conda_uninstall_command(packages)
-    return _build_pip_uninstall_command(packages)
-
-
-def _train_chat_exec_r_list(container, worker) -> tuple[bool, str]:
-    """Run the Train Chat R package listing action with environment diagnostics."""
-    worker_id = int(getattr(worker, "id", 0) or 0)
-    result = WorkerRuntime.exec(worker_id, _build_r_package_list_command(), container=container, worker=worker, workdir=_train_chat_workdir(worker=worker))
-    exit_code, output = result["exit_code"], result["output"]
-    if exit_code != 0 and TRAIN_CHAT_R_MISSING_SENTINEL in str(output or ""):
-        extra = []
-        if not _probe_conda_manager_for_worker(container, worker=worker):
-            extra.append(TRAIN_CHAT_CONDA_MISSING_SENTINEL)
-        fallback_hint = _train_chat_image_fallback_hint(container).strip()
-        if fallback_hint:
-            extra.append(fallback_hint)
-        snapshot_hint = _train_chat_no_snapshot_hint(worker).strip()
-        if snapshot_hint:
-            extra.append(snapshot_hint)
-        if extra:
-            output = f"{str(output or '').rstrip()}\n" + "\n".join(extra) + "\n"
-    return exit_code == 0, output
-
-
-def _train_chat_exec_list(container, worker, method: str) -> tuple[bool, str]:
-    """Run the Train Chat package-list action for pip or conda."""
-    if method == "conda":
-        worker_id = int(getattr(worker, "id", 0) or 0)
-        exit_code = 4
-        output = TRAIN_CHAT_CONDA_MISSING_SENTINEL + "\n"
-        conda_info = WorkerRuntime.resolve_tool(worker_id, "conda", container=container, worker=worker) if worker_id > 0 else {}
-        if conda_info.get("available") and conda_info.get("path"):
-            result = WorkerRuntime.exec(worker_id, _build_conda_list_command(), container=container, worker=worker, workdir=_train_chat_workdir(worker=worker))
-            exit_code, output = result["exit_code"], result["output"]
-        if exit_code != 0 and TRAIN_CHAT_CONDA_MISSING_SENTINEL in str(output or ""):
-            fallback_hint = _train_chat_image_fallback_hint(container)
-            snapshot_hint = _train_chat_no_snapshot_hint(worker)
-            hints = f"{fallback_hint}{snapshot_hint}"
-            if hints:
-                output = f"{str(output or '').rstrip()}\n{hints}"
-        return exit_code == 0, output
-    worker_id = int(getattr(worker, "id", 0) or 0)
-    result = WorkerRuntime.exec(worker_id, _build_pip_list_command(), container=container, worker=worker, workdir=_train_chat_workdir(worker=worker))
-    return result["exit_code"] == 0, result["output"]
-
-
-def _train_chat_exec_shell(container, shell_cmd: str, worker_id: int, *, user_message: str = "", history: list[dict] | None = None) -> tuple[bool, str]:
-    """Run a Train Chat shell command after safety validation."""
-    shell_cmd = str(shell_cmd or "").strip()
-    if _is_train_shell_command_blocked(shell_cmd):
-        return False, f"Blocked unsafe command: {shell_cmd}"
-    if _train_chat_shell_should_background(shell_cmd):
-        return True, _train_chat_start_shell_job(container, worker_id=worker_id, cmd=shell_cmd, user_message=user_message, history=history or [])
-    result = WorkerRuntime.exec(worker_id, shell_cmd, container=container, workdir=_train_chat_workdir(worker_id=worker_id), refresh_after_success=True)
-    return result["exit_code"] == 0, result["output"]
-
-
 def _train_chat_should_conclude(action: str, output: str) -> bool:
     """Return whether Train Chat should ask the LLM to summarize an executed action."""
     if action in TRAIN_CHAT_CONTAINER_ACTIONS:
@@ -16948,21 +15884,6 @@ def _train_chat_finished_job_payload(llm_client, llm_model: str, user_message: s
     return _train_chat_job_payload(job, job_id=job_id, reply=reply)
 
 
-def _train_chat_pending_job_payload(llm_client, llm_model: str, user_message: str, history: list[dict], pending_job_id: str) -> dict[str, Any]:
-    """Return the API payload for a still-running Train Chat package job."""
-    job = _TRAIN_JOBS.get(pending_job_id) or {}
-    action = _normalize_train_chat_action(job.get("action") or "install")
-    diagnostic = _train_chat_job_status_diagnostic(pending_job_id, "still running")
-    reply = _train_chat_conclude(llm_client, llm_model, user_message, action, diagnostic, True, history)
-    return _train_chat_job_payload(
-        job,
-        job_id=pending_job_id,
-        reply=reply,
-        output=f"__JOB__{pending_job_id}",
-        success=True,
-    )
-
-
 def _train_chat_job_payload(job: dict, *, job_id: str, reply: str, output: str | None = None, success: bool | None = None) -> dict[str, Any]:
     """Return a stable API payload for a Train Chat background job."""
     action = _normalize_train_chat_action(job.get("action") or "install")
@@ -16985,32 +15906,6 @@ def _train_chat_job_payload(job: dict, *, job_id: str, reply: str, output: str |
     if command:
         payload["runtime_command"] = command
     return payload
-
-
-def _train_chat_deterministic_job_reply(job: dict, job_id: str) -> str:
-    """Deterministic job-status reply for status endpoints; do not call LLM."""
-    status = str(job.get("status") or "unknown")
-    success = job.get("success")
-    if status == "running":
-        return f"The background job is still running (job_id={job_id})."
-    if status == "done" or success is True:
-        return f"The background job completed (job_id={job_id})."
-    if status == "cancelled":
-        return f"The background job stopped (job_id={job_id})."
-    return f"The background job failed or encountered an error (job_id={job_id})."
-
-
-def _train_chat_status_job_payload(job: dict, job_id: str) -> dict[str, Any]:
-    """Return job status without depending on a fresh LLM call."""
-    status = str(job.get("status") or "")
-    output = f"__JOB__{job_id}" if status == "running" else None
-    return _train_chat_job_payload(
-        job,
-        job_id=job_id,
-        reply=_train_chat_deterministic_job_reply(job, job_id),
-        output=output,
-        success=True if status == "running" else None,
-    )
 
 
 def _train_chat_response_method(action: str, parsed: dict) -> str:
@@ -17580,11 +16475,6 @@ def _train_chat_exec_structured_plan_result(parsed: dict, worker_id: int, work_d
     return result
 
 
-def _train_chat_exec_structured_plan(parsed: dict, worker_id: int, work_dir: str) -> tuple[bool, str, str]:
-    result = _train_chat_exec_structured_plan_result(parsed, worker_id, work_dir)
-    return result.ok, result.output_text(), "\n".join(result.commands)
-
-
 def _train_chat_format_seconds(value: float | None) -> str:
     try:
         seconds = float(value or 0.0)
@@ -17999,71 +16889,6 @@ def _train_chat_action_reply(llm_client, llm_model: str, user_message: str, acti
         return _train_chat_conclude(llm_client, llm_model, user_message, action, output, success, history)
     return str(parsed.get("reply") or "")
 
-
-def _train_chat_user_message_targets_tool_notes(user_message: str) -> bool:
-    text = str(user_message or "").strip().lower()
-    if not text:
-        return False
-    tool_markers = ("tool notes", "tool_notes", "tools", "tool", "工具", "环境笔记")
-    write_markers = ("记住", "记一下", "记录", "写入", "保存", "note", "remember", "record")
-    return any(marker in text for marker in tool_markers) and any(marker in text for marker in write_markers)
-
-
-def _train_chat_tool_notes_from_user_message(worker_id: int, user_message: str) -> tuple[bool, str]:
-    note = str(user_message or "").strip()
-    if not note:
-        return False, "No Tool Notes content was provided."
-    try:
-        current = read_tool_notes(worker_db_id=worker_id).rstrip()
-        timestamp = datetime.now().isoformat(timespec="seconds")
-        entry = (
-            f"\n\n## {timestamp} — Train Chat note\n"
-            f"- Source: Package Manager chat\n"
-            f"- Note: {note}\n"
-        )
-        write_tool_notes(worker_db_id=worker_id, content=current + entry)
-        return True, "[Worker context updated]\ntool_notes=updated"
-    except Exception as exc:
-        return False, f"Failed to update Tool Notes: {exc}"
-
-
-def _train_chat_apply_context_update(parsed: dict, worker_id: int, *, user_message: str = "") -> tuple[bool, str]:
-    """Apply LLM-requested edits to worker context fields used in prompt construction."""
-    worker = get_worker_record(worker_id)
-    if not worker:
-        return False, f"Worker {worker_id} not found."
-    updates = parsed.get("context_updates") if isinstance(parsed.get("context_updates"), dict) else {}
-    fields: dict[str, Any] = {}
-    changed: list[str] = []
-    if "persona_prompt" in updates:
-        persona_prompt = str(updates.get("persona_prompt") or "").strip()
-        if persona_prompt:
-            fields["persona_prompt"] = persona_prompt[:8000]
-            changed.append("persona_prompt=updated")
-    if "docker_image_id" in updates:
-        docker_image_id = str(updates.get("docker_image_id") or "").strip()
-        fields["docker_image_id"] = docker_image_id[:200] or None
-        changed.append(f"docker_image_id={fields['docker_image_id'] or 'none'}")
-    if "tool_notes" in updates:
-        tool_notes = str(updates.get("tool_notes") or "").strip()
-        if tool_notes:
-            try:
-                write_tool_notes(worker_db_id=worker_id, content=tool_notes[:12000])
-                changed.append("tool_notes=updated")
-            except Exception as exc:
-                return False, f"Failed to update Tool Notes: {exc}"
-
-    if not fields and not changed and _train_chat_user_message_targets_tool_notes(user_message):
-        return _train_chat_tool_notes_from_user_message(worker_id, user_message)
-
-    if not fields and not changed:
-        return False, "No supported worker context fields were provided to update."
-    try:
-        if fields:
-            update_worker_record(worker_id, **fields)
-    except Exception as exc:
-        return False, f"Failed to update worker context: {exc}"
-    return True, "[Worker context updated]\n" + "\n".join(changed)
 
 @worker_bp.route("/train/job_status", methods=["GET", "POST"])
 def train_chat_job_status_endpoint():

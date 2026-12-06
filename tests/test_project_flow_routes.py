@@ -228,57 +228,6 @@ def test_project_flow_plan_marks_stale_running_node_resumable(tmp_path):
     assert "error_log" not in node
 
 
-def test_project_flow_plan_does_not_promote_legacy_task_text_into_findings(tmp_path):
-    project = tmp_path / "project"
-    project.mkdir()
-    summary = {
-        "key_biological_meaning": "发现主要 cluster 可稳定注释为尿路上皮和免疫细胞群。",
-        "science_followups": ["复核中低置信 cluster。"],
-        "last_task_update": {
-            "task_id": "annotation",
-            "task_label": "Cell type annotation",
-            "new_key_biological_meaning": "发现主要 cluster 可稳定注释为尿路上皮和免疫细胞群。",
-            "supporting_outputs": ["outputs/annotation/celltype_annotation_table.tsv"],
-            "updated_at": 1784370000000,
-        },
-        "task_updates": [
-            {
-                "task_id": "blocked_composition",
-                "task_label": "Composition",
-                "new_key_biological_meaning": "本任务停止为 blocked，未进行条件间细胞组成统计检验。",
-                "updated_at": 1784360000000,
-            },
-            {
-                "task_id": "input_scan",
-                "task_label": "Input scan",
-                "new_key_biological_meaning": "扫描了项目文件，发现 5 个 10X 原始矩阵样本目录。",
-                "updated_at": 1784365000000,
-            },
-        ],
-        "updated_at": 1784370000000,
-    }
-    save_plan_json(str(project), {"nodes": [], "finding_summary": summary})
-
-    app = Flask(__name__)
-    app.register_blueprint(project_flow_bp)
-    client = app.test_client()
-
-    plan_resp = client.get("/api/biolab/project-flow/plan", query_string={"folder": str(project)})
-    assert plan_resp.status_code == 200
-    plan_data = plan_resp.get_json()["data"]
-    ledger = plan_data["scientific_findings"]
-    assert ledger["finding_count"] == 0
-    assert ledger["active_finding_id"] == ""
-    assert plan_data["finding_summary"]["key_biological_meaning"] == ""
-
-    findings_resp = client.get(
-        "/api/biolab/project-flow/scientific-findings",
-        query_string={"folder": str(project)},
-    )
-    assert findings_resp.status_code == 200
-    assert findings_resp.get_json()["data"]["findings"] == []
-
-
 def test_project_flow_plan_recovers_stale_running_node_from_latest_result(tmp_path):
     project = tmp_path / "project"
     project.mkdir()

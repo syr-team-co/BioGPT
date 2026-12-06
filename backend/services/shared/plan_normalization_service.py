@@ -477,17 +477,3 @@ def assign_node_to_worker(
     target_node["binding_locked"] = bool(lock_binding)
     return True
 
-
-def normalize_plan_workers(
-    plan_data: dict[str, Any],
-    existing_plan_data: dict[str, Any] | None = None,
-    *,
-    db_session=None,
-    max_workers: int = 3,
-) -> dict[str, int]:
-    del max_workers
-    return ensure_plan_worker_assignments(
-        plan_data,
-        existing_plan_data,
-        db_session=db_session,
-    )

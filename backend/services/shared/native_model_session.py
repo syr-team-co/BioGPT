@@ -24,16 +24,6 @@ def work_root():
     return Path(tempfile.gettempdir()) / "biogpt-native-work"
 
 
-def finish_turn(proc):
-    """Let the CLI flush its saved conversation before accepting a resume cursor."""
-    try:
-        if proc.stdin is not None and not proc.stdin.closed:
-            proc.stdin.close()
-        return proc.wait(timeout=2) == 0
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        return False
-
-
 def digest(value):
     return hashlib.sha256(
         json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()

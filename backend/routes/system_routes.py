@@ -33,29 +33,6 @@ PROJECT_ROOT = str(Path(__file__).resolve().parents[2])
 FILES_ROOT = os.path.join(PROJECT_ROOT, "files")
 
 
-@system_bp.route("/api/result/clear", methods=["POST"])
-def clear_tables():
-    def delete_files_in_directory(directory, file_extensions=None):
-        if file_extensions is None:
-            file_extensions = [".png", ".csv", ".xlsx", ".jpg"]
-
-        deleted_files = []
-        for ext in file_extensions:
-            pattern = os.path.join(directory, "**", f"output_*{ext}")
-            for file_path in glob.glob(pattern, recursive=True):
-                os.remove(file_path)
-                deleted_files.append(file_path)
-
-        return deleted_files
-
-    try:
-        delete_files_in_directory(FILES_ROOT)
-    except Exception:
-        return jsonify(final_data(500, "Delete failed, please try again later", None)), 500
-
-    return jsonify(final_data(200, "Delete completed", {})), 200
-
-
 @system_bp.route("/api/biolab/reset", methods=["POST"])
 def reset_session():
     report = {
@@ -429,8 +406,3 @@ def healthz():
     }
     return jsonify(final_data(200, "ok", payload)), 200
 
-
-@system_bp.route("/test123", methods=["GET"])
-def test123():
-    response = ""
-    return jsonify(final_data(200, "Delete completed", response)), 200

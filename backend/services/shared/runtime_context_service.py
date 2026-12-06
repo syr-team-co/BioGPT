@@ -29,14 +29,6 @@ def _get_legacy_worker_models():
     return SavedWorkerModel, WorkerEnvModel
 
 
-def get_project_db_objects(base_dir_hint: str):
-    for mod in _candidate_modules():
-        if not hasattr(mod, "db"):
-            continue
-        return mod.db, None, None, None, getattr(mod, "BASE_DIR", base_dir_hint)
-    return _get_backend_db(), None, None, None, base_dir_hint
-
-
 def get_worker_db_objects():
     saved_worker_model, worker_env_model = _get_legacy_worker_models()
     for mod in _candidate_modules():

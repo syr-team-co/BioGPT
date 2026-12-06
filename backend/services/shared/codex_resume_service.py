@@ -16,7 +16,7 @@ from types import SimpleNamespace as NS
 from .claude_code_service import _frames, _terminate, _write, cli_env
 from .codex_cli_service import _provider_auth_file, _resolve_codex_command
 from .model_request_budget import RequestBudget, RequestPolicy
-from .native_model_session import finish_turn, session_cursor
+from .native_model_session import session_cursor
 from .tool_call_protocol import ToolProtocolError
 from .codex_tool_format import CodexToolFormat, FORMAT_VERSION, INSTRUCTIONS
 from .native_process_pool import PROCESS_POOL, cursor_checkpoint

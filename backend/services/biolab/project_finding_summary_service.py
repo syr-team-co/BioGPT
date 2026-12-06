@@ -391,22 +391,6 @@ def _is_technical_prerequisite_task(node: dict[str, Any] | None, task_id: str) -
     )
 
 
-def _matching_finding_id(plan_data: dict[str, Any], statement: str) -> str:
-    clean_statement = re.sub(r"\W+", "", str(statement or "").lower())
-    if len(clean_statement) < 16:
-        return ""
-    ledger = plan_data.get("scientific_findings") if isinstance(plan_data.get("scientific_findings"), dict) else {}
-    for finding in ledger.get("findings") or []:
-        if not isinstance(finding, dict):
-            continue
-        finding_statement = re.sub(r"\W+", "", str(finding.get("statement") or "").lower())
-        if len(finding_statement) < 16:
-            continue
-        if clean_statement in finding_statement or finding_statement in clean_statement:
-            return str(finding.get("id") or "").strip()
-    return ""
-
-
 def _build_task_scientific_result(
     *,
     project_path: str,

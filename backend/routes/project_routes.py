@@ -132,19 +132,3 @@ def decline_project_task_endpoint(task_id: str):
     except Exception as exc:
         return _error(exc)
 
-
-@project_bp.route("/decisions", methods=["POST"])
-def record_project_decision_endpoint():
-    data = _payload()
-    project_path = _project_path(data)
-    if not project_path:
-        return jsonify({"code": 400, "msg": "project_path is required"}), 400
-    try:
-        decision = _get_project_service().record_decision(
-            project_path,
-            data,
-            actor_id=str(data.get("actor_id") or "user"),
-        )
-        return jsonify({"code": 201, "msg": "Decision recorded.", "data": decision}), 201
-    except Exception as exc:
-        return _error(exc)

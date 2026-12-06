@@ -502,41 +502,6 @@ def test_public_html_artifact_has_strict_sandbox_headers(app_env):
     assert resp.headers["X-Content-Type-Options"] == "nosniff"
 
 
-def test_result_picture_list_supports_relative_workdir(app_env, monkeypatch):
-    app, files_root = app_env
-    project_dir = files_root / "imageset"
-    project_dir.mkdir(parents=True, exist_ok=True)
-    image_path = project_dir / "plot.png"
-    image_path.write_bytes(b"\x89PNG\r\n\x1a\n")
-
-    monkeypatch.setattr(file_routes, "get_fault_file_path_by_username", lambda _username: "./files/imageset")
-
-    client = app.test_client()
-    resp = client.get("/api/result/pictureList")
-    payload = resp.get_json()
-
-    assert resp.status_code == 200
-    assert payload["code"] == 200
-    picture_list = payload["data"]["pictureList"]
-    assert len(picture_list) == 1
-    assert picture_list[0]["name"] == "plot.png"
-    assert picture_list[0]["path"].endswith("/imageset/plot.png")
-
-
-def test_result_picture_list_handles_upstream_exception(app_env, monkeypatch):
-    app, _files_root = app_env
-
-    def _raise(_username):
-        raise RuntimeError("db unavailable")
-
-    monkeypatch.setattr(file_routes, "get_fault_file_path_by_username", _raise)
-
-    client = app.test_client()
-    resp = client.get("/api/result/pictureList")
-
-    assert resp.status_code == 500
-
-
 def test_new_folder_route_creates_directory(app_env):
     app, files_root = app_env
     project_dir = files_root / "demo"

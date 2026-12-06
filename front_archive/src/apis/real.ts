@@ -1,84 +1,14 @@
 import axios from "./base"
 import {
-  AppSettingsVO,
-  AppSettingsPatch,
-  ChatListVO,
-  ChatMessageListVO,
-  ChatTabItem, CreateNewFolderDTO, CsvResultVO, DeleteFileFolderDTO, FilePreviewVO, FileSystemVO, FileUploadDTO,
-  CodexOAuthLoginStatusVO,
-  ModelProviderSetting,
-  ModelProviderTestVO,
-  ModelProviderPreset,
-  ModelCatalogVO,
-  SavedModelsVO,
-  SaveModelDTO,
-  NetworkProxyTestVO,
-  PictureListVO, SetWorkDirDTO,
-  SystemUpdateInfoVO,
-  SystemUpdateStatusVO,
-  UserInputDTO,
-  WorkflowPlan,
-  WorkflowReference,
-  UserLoginDTO,
-  UserLoginVO, WorkDirVO
+  AppSettingsVO, AppSettingsPatch, CreateNewFolderDTO, DeleteFileFolderDTO, FilePreviewVO, FileSystemVO, FileUploadDTO, CodexOAuthLoginStatusVO, ModelProviderSetting, ModelProviderTestVO, ModelProviderPreset, ModelCatalogVO, SavedModelsVO, SaveModelDTO, NetworkProxyTestVO, SetWorkDirDTO, SystemUpdateInfoVO, SystemUpdateStatusVO, WorkflowPlan, WorkflowReference, WorkDirVO
 } from "./type";
 
 export const apisReal = {
-  /**
-   * /api/user-login
-   */
-  userLogin: (data: UserLoginDTO) => axios.post<UserLoginVO>("/api/user-login", data),
-  /**
-   * /api/chat/list
-   */
-  getChatTabList: () => axios.get<ChatListVO>('/api/chat/list'),
-  /**
-   * /api/chat POST
-   */
-  createNewChat: () => axios.post<ChatTabItem>('/api/chat'),
-  /**
-   * /api/chat DELETE
-   */
-  deleteChat: (chatId: number) => axios.delete(`/api/chat?chatId=${chatId}`),
-  /**
-   * /api/chat GET
-   */
-  getChatMessageList: (chatId: number) => axios.get<ChatMessageListVO>(`/api/chat?chatId=${chatId}`),
-  /**
-   * /api/chat PUT
-   */
-  clearChatHistory: (chatId: number) => axios.put(`/api/chat?chatId=${chatId}`),
-  /**
-   * /api/chat/model POST
-   */
-  chatWithModel: (data: UserInputDTO) => axios.post('/api/chat/model', data),
   generateWorkflowPlan: (data: { userInput: string }) => axios.post<WorkflowPlan>('/api/workflow/plan', data),
   saveWorkflowReference: (data: { plan: WorkflowPlan; workflow_id?: string; source?: Record<string, any>; source_figures?: string[] }) =>
     axios.post<WorkflowReference>('/api/workflow/references', data),
   importWorkflowReference: (data: { folder: string; workflow_id: string; version?: number; selected_step_ids?: string[]; import_mode?: string }) =>
     axios.post<{ reference: Record<string, any>; plan: Record<string, any> }>('/api/workflow/references/import', data),
-  getChatWorkDir: (chatId: number) => axios.get<{ workDir: string }>(`/api/chat/workDir?chatId=${chatId}`),
-  setChatWorkDir: (data: { chatId: number; workingDir: string }) => axios.post('/api/chat/workDir', data),
-  addImageArtifactAnnotation: (imageId: string, annotation: any) =>
-    axios.post(`/api/chat/image-artifact/${encodeURIComponent(imageId)}/annotations`, { annotation }),
-  createImageArtifactEdit: (imageId: string, data: { prompt?: string; annotation?: any; overwrite?: boolean }) =>
-    axios.post(`/api/chat/image-artifact/${encodeURIComponent(imageId)}/edit`, data),
-  inferImageArtifactFigNotes: (imageId: string, data: { hint?: string; force?: boolean }) =>
-    axios.post(`/api/chat/image-artifact/${encodeURIComponent(imageId)}/infer-fig-notes`, data),
-  getChatImageArtifacts: (chatId: number | string) =>
-    axios.get<PictureListVO>(`/api/chat/${encodeURIComponent(String(chatId))}/image-artifacts`),
-  /**
-   * /api/result/pictureList GET
-   */
-  getPictureList: (workingDir?: string) => axios.get<PictureListVO>('/api/result/pictureList', { params: workingDir ? { workingDir } : undefined }),
-  /**
-   * /api/result/csv GET
-   */
-  getCsvResult: (workingDir?: string) => axios.get<CsvResultVO>('/api/result/csv', { params: workingDir ? { workingDir } : undefined }),
-  /**
-   * /api/result/clear POST
-   */
-  clearResults: () => axios.post('/api/result/clear'),
   /**
    * /api/files GET
    */

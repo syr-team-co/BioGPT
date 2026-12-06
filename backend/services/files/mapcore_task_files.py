@@ -187,17 +187,3 @@ def canonical_task(store, conn, project_id, action_id):
             return None if row["deleted"] else row
     return None
 
-
-def task_history(store, project_id, action_id):
-    with store.read_snapshot() as conn:
-        return [
-            dict(r["payload"])
-            for r in conn.execute(
-                select(db.entities.c.payload).where(
-                    db.entities.c.project_id == project_id,
-                    db.entities.c.entity_type == "execution_run",
-                    db.entities.c.payload["action_id"].as_string() == action_id,
-                    db.entities.c.deleted.is_(False),
-                )
-            ).mappings()
-        ]

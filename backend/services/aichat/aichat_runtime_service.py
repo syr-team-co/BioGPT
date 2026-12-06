@@ -238,18 +238,6 @@ def start_session_runtime(
         return None
 
 
-def stop_session_runtime(chat_id: str | int, *, worker_context: dict | None = None) -> bool:
-    client = ContainerManager._get_client()
-    if not client:
-        return False
-    try:
-        container = client.containers.get(session_container_name(chat_id, worker_context))
-    except Exception:
-        return False
-    _remove_container(container)
-    return True
-
-
 def host_to_runtime_path(host_work_dir: str, path_value: str) -> str:
     try:
         _project_root, project_data_dir = resolve_project_data_dir(host_work_dir)

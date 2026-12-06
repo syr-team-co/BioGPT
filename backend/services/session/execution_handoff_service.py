@@ -155,14 +155,6 @@ def _dependencies(raw):
     return {"files": result, "environment": env}
 
 
-def chat_receipt_loader(project_path):
-    """Return a scope-bound adapter; call outside any SQL write transaction."""
-    from backend.services.session import specialist_chat_progress_service as progress
-    def load(chat_scope, progress_id):
-        return progress.load(project_path, chat_scope, progress_id)
-    return load
-
-
 def user_message_loader(messages):
     """Build a loader from SERVER-LOADED, already scoped human history only."""
     rows = {row["id"]: deepcopy(row) for row in messages if isinstance(row, dict)

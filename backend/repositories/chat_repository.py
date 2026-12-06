@@ -187,16 +187,6 @@ def _find_conversation(index: dict[str, Any], chat_id: int) -> dict[str, Any] | 
 
 
 class ChatRepository:
-    def get_conversations_by_username(self, username: str):
-        safe_username = str(username or "")
-        with _LOCK:
-            index = _load_index()
-            rows = [
-                item
-                for item in (index.get("conversations") or [])
-                if isinstance(item, dict) and str(item.get("username") or "") == safe_username
-            ]
-            return _to_chat_list(rows)
 
     def get_all_conversations(self):
         with _LOCK:
@@ -204,9 +194,6 @@ class ChatRepository:
             rows = [item for item in (index.get("conversations") or []) if isinstance(item, dict)]
             return _to_chat_list(rows)
 
-    def get_messages_by_conversation_id(self, conversation_id):
-        rows = [row for row in _read_messages(conversation_id) if bool(row.get("is_displayable", True))]
-        return _to_message_list(rows)
 
     def get_pictures_by_conversation_id(self, conversation_id):
         rows = _read_messages(conversation_id)
@@ -235,23 +222,6 @@ class ChatRepository:
         rows.reverse()
         return _to_message_list(rows)
 
-    def get_message_file_by_id(self, message_id):
-        try:
-            target_id = int(message_id)
-        except Exception:
-            return None
-        if target_id <= 0:
-            return None
-        with _LOCK:
-            index = _load_index()
-            for conv in index.get("conversations") or []:
-                if not isinstance(conv, dict):
-                    continue
-                chat_id = int(conv.get("conversation_id") or 0)
-                for row in _read_messages(chat_id):
-                    if int(row.get("message_id") or 0) == target_id:
-                        return row.get("file_content")
-        return None
 
     def create_new_conversation(self, username: str, conversation_name: str):
         with _LOCK:
@@ -271,36 +241,7 @@ class ChatRepository:
             _save_index(index)
             return conversation_id
 
-    def get_conversation_working_dir(self, chat_id):
-        try:
-            safe_chat_id = int(chat_id)
-        except Exception:
-            return ""
-        if safe_chat_id <= 0:
-            return ""
-        with _LOCK:
-            index = _load_index()
-            conversation = _find_conversation(index, safe_chat_id)
-            if conversation is None:
-                return ""
-            return str(conversation.get("working_dir") or "").strip()
 
-    def update_conversation_working_dir(self, chat_id, working_dir: str):
-        try:
-            safe_chat_id = int(chat_id)
-        except Exception:
-            return 0
-        if safe_chat_id <= 0:
-            return 0
-        with _LOCK:
-            index = _load_index()
-            conversation = _find_conversation(index, safe_chat_id)
-            if conversation is None:
-                return 0
-            conversation["working_dir"] = str(working_dir or "").strip()
-            conversation["updated_at"] = _now_iso()
-            _save_index(index)
-            return 1
 
     def delete_conversation(self, chat_id):
         try:
@@ -322,33 +263,7 @@ class ChatRepository:
                 msg_path.unlink()
             return 1
 
-    def hide_messages_by_chat_id(self, chat_id):
-        try:
-            safe_chat_id = int(chat_id)
-        except Exception:
-            return 0
-        if safe_chat_id <= 0:
-            return 0
-        with _LOCK:
-            rows = _read_messages(safe_chat_id)
-            affected = 0
-            for row in rows:
-                if bool(row.get("is_displayable", True)):
-                    row["is_displayable"] = False
-                    affected += 1
-            if affected <= 0:
-                return 0
-            _write_messages(safe_chat_id, rows)
-            index = _load_index()
-            conversation = _find_conversation(index, safe_chat_id)
-            if conversation is not None:
-                conversation["updated_at"] = _now_iso()
-                _save_index(index)
-            return affected
 
-    def get_max_message_order(self, chat_id):
-        rows = _read_messages(chat_id)
-        return max((int((row or {}).get("sequence") or 0) for row in rows), default=0)
 
     def store_message(
         self,
@@ -397,46 +312,7 @@ class ChatRepository:
             _save_index(index)
             return message_id
 
-    def store_message_zsy(self, chat_id, message_text, sender_type, parent_message_id=None):
-        try:
-            safe_chat_id = int(chat_id)
-        except Exception:
-            return None
-        if safe_chat_id <= 0:
-            return None
 
-        with _LOCK:
-            index = _load_index()
-            conversation = _find_conversation(index, safe_chat_id)
-            if conversation is None:
-                return None
-
-            rows = _read_messages(safe_chat_id)
-            message_id = int(index.get("next_message_id") or 1)
-            index["next_message_id"] = message_id + 1
-            sequence = max((int((row or {}).get("sequence") or 0) for row in rows), default=0) + 1
-            row = {
-                "message_id": message_id,
-                "conversation_id": safe_chat_id,
-                "sequence": sequence,
-                "text_content": message_text,
-                "is_displayable": True,
-                "type": sender_type,
-                "language": None,
-                "code": None,
-                "code_res": None,
-                "file_content": None,
-                "parent_message_id": parent_message_id,
-                "created_at": _now_iso(),
-            }
-            rows.append(row)
-            _write_messages(safe_chat_id, rows)
-            conversation["updated_at"] = _now_iso()
-            _save_index(index)
-            return message_id
-
-    def get_file_path_by_message_id(self, message_id):
-        return self.get_message_file_by_id(message_id)
 
 
 chat_repository = ChatRepository()

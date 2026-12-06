@@ -25,12 +25,7 @@ from backend.services.files.file_meta_registry_service import (
     save_file_notes,
     upsert_file_record,
 )
-from backend.services.files.file_result_service import (
-    get_file_preview_impl,
-    get_last_csv_info_impl,
-    serve_docx_preview_impl,
-    serve_public_file_impl,
-)
+from backend.services.files.file_result_service import get_file_preview_impl, serve_docx_preview_impl, serve_public_file_impl
 from backend.services.files.file_service import calculate_file_hash
 from backend.services.files.output_bundle_service import build_output_bundle
 from backend.services.shared.logging_service import get_logger, to_log_message
@@ -135,22 +130,6 @@ def serve_public_file(subpath):
     return serve_public_file_impl(subpath)
 
 
-@files_bp.route('/api/result/pictureList', methods=['GET'])
-def get_picturelist():
-    _sync_file_result_service_config()
-    try:
-        return file_result_service.get_picturelist_impl(request.args.get("workingDir"))
-    except Exception as exc:
-        current_app.logger.warning("get picture list failed: %s", exc)
-        return jsonify(final_data(500, "Failed to list pictures", {"pictureList": []})), 500
-
-
-@files_bp.route('/api/result/csv', methods=['GET'])
-def get_last_csv_info():
-    _sync_file_result_service_config()
-    return get_last_csv_info_impl(request.args.get("workingDir"))
-
-
 @files_bp.route('/api/files/preview', methods=['GET'])
 def get_file_preview():
     _sync_file_result_service_config()
@@ -191,41 +170,6 @@ def get_output_bundle():
     except ValueError as exc:
         return jsonify(final_data(400, str(exc), None)), 400
     return jsonify(final_data(200, "ok", payload)), 200
-# === 閵嗘劒鎱ㄦ径宥呬紣閸忔灚鈧垳绔撮柨顔兼倱濮濄儲鏆熼幑顔肩氨 (閺嬩線鈧喓澧? ===
-@files_bp.route('/api/debug/sync_files', methods=['GET'])
-def debug_sync_files():
-    """
-    闁秴宸?./files 閻╊喖缍嶉敍灞界殺娑撳秴婀弫鐗堝祦鎼存挷鑵戦惃鍕瀮娴犳儼鍤滈崝銊ㄋ夎ぐ鏇＄箻閸樻眹鈧?
-    娴兼ê瀵查敍姘崇儲鏉?SHA256 鐠侊紕鐣婚敍灞剧€径褎褰侀崡鍥偓鐔峰閵?
-    """
-    log_info("--- [Sync] Starting File Sync ---")
-    added_count = 0
-    skipped_count = 0
-
-    # 闁帒缍婇柆宥呭坊閹碘偓閺堝鏋冩禒?
-    for root, dirs, files in os.walk(FILES_DIR):
-        for filename in files:
-            abs_path = os.path.join(root, filename)
-
-            # 韫囩晫鏆愭稉瀛樻閺傚洣娆?
-            if filename.startswith('.') or filename.endswith('.tmp') or filename.endswith('.log'):
-                continue
-
-            # 1. 濡偓閺屻儲鏆熼幑顔肩氨閺勵垰鎯佸鎻掔摠閸?
-            exists, _ = get_file_record_by_path(abs_path)
-
-            if not exists:
-                try:
-                    upsert_file_record(abs_path, sha256="sync_skipped_for_speed")
-                    added_count += 1
-                    log_info(f"[Sync] Added & Committed (Fast): {abs_path}")
-                except Exception as e:
-                    log_info(f"[Sync] Error adding {filename}: {e}")
-            else:
-                skipped_count += 1
-
-    log_info(f"--- [Sync] Done. Added: {added_count}, Skipped: {skipped_count} ---")
-    return jsonify(final_data(200, "ok", {"added": added_count, "skipped": skipped_count})), 200
 
 
 
@@ -566,9 +510,6 @@ def rename_file_entry():
     except (ValueError, OSError, MapCoreConflict) as exc:
         return jsonify(final_data(409, str(exc), None)), 409
 
-@files_bp.route('/api/files/update_meta', methods=['POST'])
-def update_meta_job():
-    return jsonify(final_data(410, "AI metadata generation has been removed. Use optional file notes instead.", None)), 410
 
 
 @files_bp.route('/api/files/save_meta', methods=['POST'])

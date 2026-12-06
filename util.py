@@ -18,10 +18,6 @@ from typing import Optional
 
 from pydantic import ValidationError
 
-# 生成对话名称，带有当前时间
-def generate_conversation_name():
-    current_time = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-    return f'Chat_{current_time}'
 
 # # 模拟生成 modelOutput
 # def generate_model_output_demo(user_input):
@@ -42,33 +38,6 @@ def secure_filename(filename):
     return filename
 
 
-def process_csv(file_path, encoding_str=None):
-    # 使用 pandas 读取 CSV
-    df = []
-    if encoding_str is not None:
-        df = pd.read_csv(file_path, encoding=encoding_str)
-    else:
-        df = pd.read_csv(file_path)
-
-    # df = df.where(df.notna(), None)
-    # df = df.where(df.notnull(), None)
-    # 将数据框转换为字典列表形式，其中orient='records'表示每行是一个字典
-    result = df.to_dict(orient='records')
-
-
-    # 遍历结果列表，处理每个字典中的值
-    for row in result:
-        for key, value in row.items():
-            if pd.isna(value):
-                row[key] = None
-            # 这里可以根据需要添加更多对其他不可序列化值的处理逻辑，比如处理日期时间对象等
-            # 示例：如果value是一个不能序列化的自定义对象，你可能需要将其转换为可序列化的表示形式，比如对象的某个属性值
-            # elif isinstance(value, YourCustomObject):
-            #     row[key] = value.some_serializable_attribute
-
-    return result
-
-
 # 处理 XLSX 文件并返回前5行示例数据
 def process_xlsx(file_path):
     """Read an Excel file and return the first five rows as a list of dicts."""
@@ -83,39 +52,6 @@ def process_xlsx(file_path):
     result = df.head(5).to_dict(orient='records')
     return result
 
-# scanpy is optional; import it lazily so the server can start without the single-cell stack.
-def process_scanpy(file_path):
-    try:
-        import scanpy as sc
-    except Exception as exc:
-        raise RuntimeError("scanpy is required to process .h5ad files") from exc
-
-    # 读取 h5ad 文件
-    adata = sc.read_h5ad(file_path)
-
-    # 获取数据形状
-    shape = adata.shape
-
-    # 获取基因名称（var）和细胞名称（obs）
-    gene_names = adata.var_names.tolist()
-    cell_names = adata.obs_names.tolist()
-
-    # 取前 5 行的表达矩阵
-    data = adata.X[:5]
-
-    # 如果是稀疏矩阵，转换为密集矩阵
-    if hasattr(data, "toarray"):
-        data = data.toarray()
-
-    # 构建返回数据结构
-    result = {
-        'shape': shape,
-        'genes': gene_names[:5],     # 仅返回前 5 个基因
-        'cells': cell_names[:5],     # 仅返回前 5 个细胞
-        'matrix': data.tolist()       # 取前 5 行的数据
-    }
-
-    return result
 
 
 def traverse_directory(root_path):
@@ -171,28 +107,6 @@ def delete_recursive(path):
     else:
         print(f"Path does not exist: {path}")
 
-# 使用示例
-def delete_file(path,name):
-    file_to_delete = os.path.join(path, name)
-    if os.path.exists(file_to_delete):
-        os.remove(file_to_delete)
-        return True
-    return False
 def final_data(code,msg,data):
     return {"code":code,"msg":msg,"data":data}
-
-def get_filepaths_by_filename(filename):
-    file_dir = './files'
-
-    if not filename:
-        return jsonify({'error': 'No filename provided'}), 400
-
-    matched_files = []
-    for root, dirs, files in os.walk(file_dir):
-        for file in files:
-            if file.strip() == filename.strip():
-                matched_files.append(os.path.join(root, file))
-
-    return matched_files
-
 

@@ -66,28 +66,6 @@ def _codex_login_env(provider: dict[str, Any] | None) -> dict[str, str]:
     return env
 
 
-def _detect_local_proxy_url() -> str:
-    configured = _clean_text(os.environ.get("CODEX_OAUTH_PROXY") or os.environ.get("OPENAI_AUTH_PROXY"))
-    candidates = [configured] if configured else []
-    candidates.extend(
-        [
-            "http://172.31.128.1:7890",
-            "http://192.168.1.70:7890",
-        ]
-    )
-    for candidate in candidates:
-        if not candidate:
-            continue
-        try:
-            host_port = candidate.split("://", 1)[-1].split("/", 1)[0]
-            host, port_text = host_port.rsplit(":", 1)
-            with socket.create_connection((host, int(port_text)), timeout=1.0):
-                return candidate
-        except Exception:
-            continue
-    return ""
-
-
 def _resolve_codex_command(provider: dict[str, Any] | None) -> list[str]:
     provider = provider if isinstance(provider, dict) else {}
     command = _clean_text(provider.get("command"))
@@ -162,104 +140,6 @@ def _start_codex_callback_proxy() -> None:
                 _CODEX_PROXY_STARTED = False
 
     threading.Thread(target=serve, name="codex-callback-proxy", daemon=True).start()
-
-
-def _messages_to_prompt(messages: list[dict[str, Any]] | None) -> str:
-    parts: list[str] = []
-    for msg in messages or []:
-        if not isinstance(msg, dict):
-            continue
-        role = _clean_text(msg.get("role") or "user")
-        content = msg.get("content")
-        if content is None:
-            continue
-        parts.append(f"[{role}]\n{str(content)}")
-    return "\n\n".join(parts).strip()
-
-
-def run_codex_cli(
-    *,
-    provider: dict[str, Any] | None,
-    messages: list[dict[str, Any]] | None = None,
-    prompt: str = "",
-    model: str = "",
-    timeout_seconds: int = 180,
-) -> str:
-    provider = provider if isinstance(provider, dict) else {}
-    command = _clean_text(provider.get("command")) or "codex"
-    prompt_text = _clean_text(prompt) or _messages_to_prompt(messages)
-    if not prompt_text:
-        raise ValueError("Codex CLI prompt is empty")
-
-    args = shlex.split(command)
-    if not args:
-        raise ValueError("Codex CLI command is empty")
-    if os.path.basename(args[0]) == "codex" and (len(args) == 1 or args[1] not in {"exec", "e"}):
-        args.insert(1, "exec")
-
-    output_file = ""
-    if len(args) >= 2 and args[1] in {"exec", "e"}:
-        fd, output_file = tempfile.mkstemp(prefix="codex-last-message-", suffix=".txt")
-        os.close(fd)
-        if "--skip-git-repo-check" not in args:
-            args.append("--skip-git-repo-check")
-        if "--color" not in args:
-            args.extend(["--color", "never"])
-        if "-o" not in args and "--output-last-message" not in args:
-            args.extend(["-o", output_file])
-
-    executable = shutil.which(args[0])
-    if not executable:
-        raise RuntimeError(f"Codex CLI command not found: {args[0]}")
-    args[0] = executable
-
-    # If the operator put {prompt}/{model} in the command, honor it. Otherwise send prompt via stdin.
-    joined = "\x00".join(args)
-    uses_prompt_placeholder = "{prompt}" in joined
-    uses_model_placeholder = "{model}" in joined
-    if uses_prompt_placeholder or uses_model_placeholder:
-        args = [
-            item.replace("{prompt}", prompt_text).replace("{model}", _clean_text(model))
-            for item in args
-        ]
-        stdin_data = None
-    else:
-        if _clean_text(model):
-            os.environ.setdefault("CODEX_MODEL", _clean_text(model))
-        stdin_data = prompt_text
-        if len(args) >= 2 and args[1] in {"exec", "e"}:
-            args.append("-")
-
-    env = os.environ.copy()
-    if _clean_text(model):
-        env["CODEX_MODEL"] = _clean_text(model)
-
-    proc = subprocess.run(
-        args,
-        input=stdin_data,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        timeout=max(5, int(timeout_seconds or 180)),
-        env=env,
-    )
-    stdout = (proc.stdout or "").strip()
-    stderr = (proc.stderr or "").strip()
-    last_message = ""
-    if output_file:
-        try:
-            with open(output_file, encoding="utf-8") as fh:
-                last_message = fh.read().strip()
-        except OSError:
-            last_message = ""
-        try:
-            os.unlink(output_file)
-        except OSError:
-            pass
-    if proc.returncode != 0:
-        detail = stderr or stdout or last_message or f"exit code {proc.returncode}"
-        raise RuntimeError(f"Codex CLI failed: {detail[:2000]}")
-    return last_message or stdout or stderr or "Codex CLI completed without output."
 
 
 def start_codex_cli_login(provider: dict[str, Any] | None) -> dict[str, Any]:
@@ -413,33 +293,3 @@ def cancel_codex_cli_login(session_id: str) -> dict[str, Any]:
         session["state"] = "cancelled"
     return {"ok": True, "state": "cancelled", "session_id": session_id}
 
-
-def test_codex_cli_provider(provider: dict[str, Any] | None, *, model: str = "") -> dict[str, Any]:
-    provider = provider if isinstance(provider, dict) else {}
-    command = _clean_text(provider.get("command")) or "codex"
-    args = shlex.split(command)
-    if not args:
-        return {"ok": False, "error": "Codex CLI command is empty"}
-    executable = shutil.which(args[0])
-    if not executable:
-        return {"ok": False, "error": f"Codex CLI command not found: {args[0]}"}
-    try:
-        version_proc = subprocess.run(
-            [executable, "--version"],
-            text=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            timeout=10,
-        )
-    except Exception as exc:
-        return {"ok": False, "error": f"Codex CLI check failed: {exc}"}
-    if version_proc.returncode != 0:
-        detail = (version_proc.stderr or version_proc.stdout or f"exit code {version_proc.returncode}").strip()
-        return {"ok": False, "error": f"Codex CLI check failed: {detail[:1000]}"}
-    version = (version_proc.stdout or version_proc.stderr or "").strip()
-    return {
-        "ok": True,
-        "checked_via": "codex_cli.version",
-        "requested_model": _clean_text(model) or None,
-        "models_preview": [version or f"command: {command}"],
-    }

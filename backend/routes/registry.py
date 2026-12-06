@@ -3,10 +3,8 @@ from __future__ import annotations
 
 def register_blueprints(app) -> None:
     # Keep imports local to avoid import cycles during app initialization.
-    from backend.routes.aichat_routes import aichat_bp
     from backend.routes.studio_routes import studio_bp
     from backend.routes.biomanager_routes import biomanager_bp
-    from backend.routes.chat_routes import chat_bp
     from backend.routes.file_routes import files_bp
     from backend.routes.gateway_routes import gateway_bp
     from backend.routes.mapcore_routes import mapcore_bp
@@ -38,11 +36,9 @@ def register_blueprints(app) -> None:
     app.register_blueprint(files_bp)
     app.register_blueprint(workflow_bp)
     app.register_blueprint(workflow_runtime_bp)
-    app.register_blueprint(chat_bp)
     app.register_blueprint(system_bp)
     app.register_blueprint(workspace_bp)
     app.register_blueprint(pdf_workflow_bp)
-    app.register_blueprint(aichat_bp)
     app.register_blueprint(studio_bp)
     # Task files and update hints belong to File Service. The old URL remains
     # a compatibility alias; both mounts use the same handlers and state.

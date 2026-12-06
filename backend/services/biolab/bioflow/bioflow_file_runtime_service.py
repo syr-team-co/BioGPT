@@ -1369,66 +1369,6 @@ def update_node_state(
     )
 
 
-def record_node_dispatch_metadata(
-    session,
-    run_id: int,
-    node_id: str,
-    *,
-    celery_task_id: str,
-    worker_id: str | None = None,
-    worker_type: str | None = None,
-    worker_name: str | None = None,
-) -> ServiceResult:
-    """Persist Celery dispatch metadata for scheduler-managed workflow nodes."""
-    celery_id = str(celery_task_id or "").strip()
-    if not celery_id:
-        return ServiceResult(False, 400, "celery_task_id is required")
-
-    bundle = _load_run_bundle(run_id)
-    if not isinstance(bundle, dict):
-        return ServiceResult(False, 404, "run not found")
-    node = _get_node(bundle, node_id)
-    if not isinstance(node, dict):
-        return ServiceResult(False, 404, "node run not found")
-
-    run_meta = bundle.get("run") if isinstance(bundle.get("run"), dict) else {}
-    project_path = str(run_meta.get("project_path") or "").strip()
-    if not project_path:
-        return ServiceResult(False, 400, "run project_path is missing")
-
-    now = _now_iso()
-    node["state"] = "RUNNING"
-    node["celery_task_id"] = celery_id
-    if worker_id:
-        node["worker_id"] = worker_id
-    node["started_at"] = node.get("started_at") or now
-    node["updated_at"] = now
-    node["ended_at"] = None
-    node["error_message"] = None
-
-    run_meta["state"] = "RUNNING"
-    run_meta["started_at"] = run_meta.get("started_at") or now
-    run_meta["finished_at"] = None
-    run_meta["last_error"] = None
-
-    _persist_node_attempt(project_path, run_id, node)
-    _append_event(
-        project_path,
-        run_id,
-        event_type="NODE_DISPATCHED",
-        node_id=str(node_id),
-        payload={
-            "celery_task_id": celery_id,
-            "worker_id": worker_id,
-            "worker_type": worker_type,
-            "worker_name": worker_name,
-            "source": "manual_execute_task",
-        },
-    )
-    _save_run_bundle(project_path, run_id, bundle)
-    return ServiceResult(True, 200, "node dispatch metadata recorded", {"run_id": run_id, "node_id": node_id})
-
-
 def rerun_node(session, run_id: int, node_id: str, *, include_downstream: bool = True, reason: str | None = None) -> ServiceResult:
     bundle = _load_run_bundle(run_id)
     if not isinstance(bundle, dict):

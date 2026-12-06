@@ -92,31 +92,6 @@ class WorkflowDefinitionModel(db.Model):
     created_at = db.Column(db.DateTime, default=datetime.now)
 
 
-class WorkflowNodeModel(db.Model):
-    __tablename__ = "workflow_nodes"
-    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
-    definition_id = db.Column(db.Integer, db.ForeignKey("workflow_definitions.id"), nullable=False)
-    node_id = db.Column(db.String(128), nullable=False)
-    label = db.Column(db.String(512), nullable=False)
-    node_type = db.Column(db.String(64), nullable=False, default="task")
-    worker_type = db.Column(db.String(128), nullable=True)
-    config_json = db.Column(db.JSON, nullable=True)
-    retry_policy_json = db.Column(db.JSON, nullable=True)
-    timeout_seconds = db.Column(db.Integer, nullable=True)
-    resources_json = db.Column(db.JSON, nullable=True)
-    created_at = db.Column(db.DateTime, default=datetime.now)
-
-
-class WorkflowEdgeModel(db.Model):
-    __tablename__ = "workflow_edges"
-    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
-    definition_id = db.Column(db.Integer, db.ForeignKey("workflow_definitions.id"), nullable=False)
-    from_node_id = db.Column(db.String(128), nullable=False)
-    to_node_id = db.Column(db.String(128), nullable=False)
-    condition_expr = db.Column(db.String(512), nullable=True)
-    created_at = db.Column(db.DateTime, default=datetime.now)
-
-
 class WorkflowRunModel(db.Model):
     __tablename__ = "workflow_runs"
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
@@ -145,19 +120,6 @@ class WorkflowNodeRunModel(db.Model):
     updated_at = db.Column(db.DateTime, default=datetime.now, onupdate=datetime.now)
 
 
-class WorkflowApprovalTicketModel(db.Model):
-    __tablename__ = "workflow_approval_tickets"
-    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
-    run_id = db.Column(db.Integer, db.ForeignKey("workflow_runs.id"), nullable=False)
-    node_id = db.Column(db.String(128), nullable=False)
-    status = db.Column(db.String(32), nullable=False, default="PENDING")
-    assignee = db.Column(db.String(128), nullable=True)
-    decision = db.Column(db.String(32), nullable=True)
-    comment = db.Column(db.Text, nullable=True)
-    created_at = db.Column(db.DateTime, default=datetime.now)
-    decided_at = db.Column(db.DateTime, nullable=True)
-
-
 class WorkflowArtifactModel(db.Model):
     __tablename__ = "workflow_artifacts"
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
@@ -171,12 +133,3 @@ class WorkflowArtifactModel(db.Model):
     metadata_json = db.Column(db.JSON, nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.now)
 
-
-class WorkflowEventModel(db.Model):
-    __tablename__ = "workflow_events"
-    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
-    run_id = db.Column(db.Integer, db.ForeignKey("workflow_runs.id"), nullable=False)
-    node_id = db.Column(db.String(128), nullable=True)
-    event_type = db.Column(db.String(128), nullable=False)
-    payload_json = db.Column(db.JSON, nullable=True)
-    created_at = db.Column(db.DateTime, default=datetime.now)

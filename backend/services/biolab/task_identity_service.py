@@ -39,18 +39,6 @@ def new_task_uid() -> str:
     return f"tsk_{uuid.uuid4().hex}"
 
 
-def task_display_name(node: dict[str, Any]) -> str:
-    task_no = _normalized_task_no(node.get("task_no"))
-    title = str(
-        node.get("task_title")
-        or node.get("label")
-        or node.get("step_name")
-        or node.get("id")
-        or ""
-    ).strip()
-    return f"{task_no} · {title}" if task_no and title else (task_no or title)
-
-
 def _reservation_payload(path: Path) -> dict[str, Any]:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))

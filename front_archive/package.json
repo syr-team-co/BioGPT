@@ -7,7 +7,6 @@
     "start": "vite --host 0.0.0.0",
     "build": "vite build",
     "typecheck": "tsc --project tsconfig.json",
-    "typecheck:observer": "tsc --project tsconfig.observer.json",
     "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {

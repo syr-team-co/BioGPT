@@ -247,10 +247,6 @@ def profile_path(project_path: str) -> str:
     return workspace_path(project_path, PROFILE_FILE)
 
 
-def goals_path(project_path: str) -> str:
-    return workspace_path(project_path, GOALS_FILE)
-
-
 def memory_summary_path(project_path: str) -> str:
     return workspace_path(project_path, MEMORY_SUMMARY_FILE)
 
@@ -355,85 +351,6 @@ def execution_sessions_dir_path(project_path: str) -> str:
     except Exception:
         return path
     return path
-
-
-def sci_navi_dir_path(project_path: str) -> str:
-    path = _legacy_dir_or_new(
-        project_path,
-        SCI_NAVI_DIR,
-        os.path.join(sessions_dir_path(project_path), SCI_NAVI_DIR),
-    )
-    try:
-        os.makedirs(path, exist_ok=True)
-    except Exception:
-        return path
-    return path
-
-
-def sci_navi_state_path(project_path: str) -> str:
-    base = sci_navi_dir_path(project_path)
-    return os.path.join(base, SCI_NAVI_STATE_FILE) if base else ""
-
-
-def sci_navi_sessions_dir_path(project_path: str) -> str:
-    base = sci_navi_dir_path(project_path)
-    if not base:
-        return ""
-    path = os.path.join(base, SCI_NAVI_SESSIONS_DIR)
-    try:
-        os.makedirs(path, exist_ok=True)
-    except Exception:
-        return path
-    return path
-
-
-def _safe_sci_navi_name(value: str) -> str:
-    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", str(value or "").strip())
-    safe = safe.strip("._-")
-    return safe or "sci_navi_unknown"
-
-
-def sci_navi_session_dir_path(project_path: str, session_id: str) -> str:
-    base = sci_navi_sessions_dir_path(project_path)
-    if not base:
-        return ""
-    path = os.path.join(base, _safe_sci_navi_name(session_id))
-    try:
-        os.makedirs(path, exist_ok=True)
-    except Exception:
-        return path
-    return path
-
-
-def sci_navi_session_file_path(project_path: str, session_id: str) -> str:
-    base = sci_navi_session_dir_path(project_path, session_id)
-    return os.path.join(base, EXECUTION_SESSION_FILE) if base else ""
-
-
-def sci_navi_turns_path(project_path: str, session_id: str) -> str:
-    base = sci_navi_session_dir_path(project_path, session_id)
-    return os.path.join(base, SCI_NAVI_TURNS_FILE) if base else ""
-
-
-def sci_navi_task_cards_dir_path(project_path: str) -> str:
-    root = ensure_biolab_dir(project_path)
-    legacy_sci_navi = os.path.join(root, SCI_NAVI_DIR) if root else ""
-    if legacy_sci_navi and os.path.isdir(legacy_sci_navi):
-        path = os.path.join(legacy_sci_navi, SCI_NAVI_TASK_CARDS_DIR)
-    else:
-        path = os.path.join(tasks_dir_path(project_path), SCI_NAVI_TASK_CARDS_DIR)
-    try:
-        os.makedirs(path, exist_ok=True)
-    except Exception:
-        return path
-    return path
-
-
-def sci_navi_task_card_path(project_path: str, card_id: str) -> str:
-    base = sci_navi_task_cards_dir_path(project_path)
-    if not base:
-        return ""
-    return os.path.join(base, f"{_safe_sci_navi_name(card_id)}.json")
 
 
 def _execution_session_dir_name(session_id: str) -> str:

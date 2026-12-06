@@ -11,16 +11,8 @@ import redis
 from flask import Blueprint, Response, jsonify, request, stream_with_context
 
 from app_config import CONFIG
-from backend.services.biolab.biomanager.biomanager_context_service import (
-    generate_project_map_content,
-    get_layer3_route_summary,
-)
-from backend.services.biolab.biomanager.biomanager_goal_service import (
-    LEGACY_GOAL_FILE_NAMES,
-    clear_goal_profile,
-    load_goal_profile,
-    save_goal_profile,
-)
+from backend.services.biolab.biomanager.biomanager_context_service import generate_project_map_content
+from backend.services.biolab.biomanager.biomanager_goal_service import LEGACY_GOAL_FILE_NAMES, clear_goal_profile, load_goal_profile
 from backend.services.biolab.biomanager.biomanager_workflow_service import (
     tool_execute_next_task_impl,
 )
@@ -30,15 +22,7 @@ from backend.services.biolab.workspace.workspace_bundle_service import (
     load_plan_json,
     save_plan_json,
 )
-from backend.services.biolab.workspace.workspace_paths import (
-    artifacts_path,
-    biolab_dir,
-    chat_history_path,
-    execution_sessions_dir_path,
-    goals_path,
-    memory_summary_path,
-    profile_path,
-)
+from backend.services.biolab.workspace.workspace_paths import artifacts_path, biolab_dir, chat_history_path, execution_sessions_dir_path, memory_summary_path, profile_path
 from backend.services.files.file_meta_registry_service import (
     get_file_bundle_by_path,
     get_folder_file_notes_entries,
@@ -47,18 +31,8 @@ from backend.services.files.file_meta_registry_service import (
     upsert_file_record,
 )
 from backend.services.files.file_share_pack_context_service import append_share_pack_source_summary
-from backend.services.metadata.metadata_freshness_service import (
-    build_directory_live_snapshot_text,
-    get_directory_tree_latest_mtime,
-    is_directory_meta_stale,
-)
-from backend.services.shared.chat_history_archive_service import (
-    append_compaction_event,
-    append_history_message,
-    clear_history_archive,
-    read_history_messages,
-    read_latest_compaction,
-)
+from backend.services.metadata.metadata_freshness_service import get_directory_tree_latest_mtime
+from backend.services.shared.chat_history_archive_service import append_history_message, clear_history_archive, read_history_messages
 from backend.services.shared.logging_service import get_logger, to_log_message
 from backend.services.shared.user_settings_service import build_primary_worker_context_text
 from memory_core import get_memory_manager
@@ -81,22 +55,6 @@ def log_error(*parts):
 # 閻庤鐭粻?Blueprint
 biomanager_bp = Blueprint('biomanager', __name__, url_prefix='/api/biolab')
 
-# =====================================================================
-# 閻犺櫣绐炲璺哄閹﹤顔忛妷銉ュ緮闁告垼濮ら弳?
-# =====================================================================
-def get_clean_relative_path(abs_path, current_folder):
-    """
-    閻忓繐妫楀☉鎾剁帛濠р偓缂備焦绻傞悹铏圭獮閺夌偛搴婂☉鎾规濞村鈧敻鈧稓鑹惧銈呮贡濞蹭即寮介崷顓熺獥鐟滅増娲滃▓鎴︽儎缁嬭法鎹勭欢鐐哄Υ?
-    缂備胶鍠嶇粩瀛樻姜瀹曞弶绋?Linux 濡炲瀛╅悧鎼佹儍閸曨剚鐏橀柡澶屽缁辨繈鐛捄鍝勵潱濞?./ 闁告挸绉剁槐鎴﹀Υ?
-    濞撴艾顑? /mnt/f/BIOGPT/my_project/data.csv -> ./data.csv
-    """
-    rel = os.path.relpath(abs_path, current_folder)
-    # 缂備胶鍠嶇粩瀛樻姜瀹曞弶绋?Linux 濡炲瀛╅悧鎼佸棘濠婂嫭娴?
-    rel = rel.replace('\\', '/')
-    # 缁绢厾绠藉ù?./ 鐎殿喒鍋撳?
-    if not rel.startswith('./'):
-        rel = './' + rel
-    return rel
 
 # === Redis 闂佹澘绉堕悿?===
 try:
@@ -118,49 +76,6 @@ except Exception as e:
 def get_db_objects():
     return None, None, None, None, PROJECT_ROOT
 
-def get_folder_meta_text(folder_path):
-    """Return merged optional notes for all files in a folder."""
-    if not folder_path:
-        return "No folder selected."
-    try:
-        entries, _project_path = get_folder_file_notes_entries(folder_path, limit=20, include_dirs=False)
-        entries = [
-            item for item in entries
-            if str(item.get("storage_path") or "").strip()
-            and os.path.exists(str(item.get("storage_path") or ""))
-            and os.path.isfile(str(item.get("storage_path") or ""))
-            and not os.path.basename(str(item.get("storage_path") or "")).startswith(".")
-        ]
-        if not entries:
-            return "No files found."
-
-        text_list = [
-            (
-                f"[File: {entry.get('file_name')}]\n{entry.get('payload_char') or '(No notes)'}"
-                + (
-                    f"\n\n[Share Pack Source]\n{entry.get('share_pack_source_summary', '')}"
-                    if str(entry.get("share_pack_source_summary") or "").strip()
-                    else ""
-                )
-            )
-            for entry in entries
-        ]
-        return "\n\n".join(text_list)
-    except Exception as e:
-        return f"Error reading notes: {str(e)}"
-
-
-def get_current_plan_json(folder_path):
-    """??????????????????????????????????Plan JSON"""
-    if not folder_path:
-        return "No plan yet."
-    try:
-        plan_data = load_plan_json(folder_path)
-        if plan_data:
-            return json.dumps(plan_data, ensure_ascii=False)
-        return "No existing plan (Empty Canvas)."
-    except Exception as e:
-        return f"Error reading plan: {str(e)}"
 
 
 # =====================================================================
@@ -359,10 +274,6 @@ def get_redis_key(folder_path):
     return f"biolab:history:{folder_path}"
 
 
-def get_json_file_path(folder_path):
-    return chat_history_path(folder_path)
-
-
 def _folder_path_variants(folder_path):
     """Return equivalent path variants for robust cleanup."""
     raw = str(folder_path or "").strip()
@@ -409,36 +320,6 @@ def get_history_smart(folder_path):
     return read_history_messages(folder_path)
 
 
-def append_message_to_redis(folder_path, message_obj):
-    if not folder_path or not isinstance(message_obj, dict):
-        return
-    append_history_message(folder_path, message_obj, source="biomanager")
-
-
-def load_latest_compaction_record(folder_path):
-
-    return read_latest_compaction(folder_path)
-
-
-def append_compaction_record(
-    folder_path,
-    *,
-    summary,
-    first_kept_message_id,
-    source_message_ids=None,
-    tokens_before=None,
-    tokens_after=None,
-):
-    append_compaction_event(
-        folder_path,
-        summary=summary,
-        first_kept_message_id=first_kept_message_id,
-        source_message_ids=source_message_ids or [],
-        tokens_before=tokens_before,
-        tokens_after=tokens_after,
-    )
-
-
 # =====================================================================
 # API: 闁兼儳鍢茶ぐ鍥储閸℃钑夐悹浣规緲缂?
 # =====================================================================
@@ -449,116 +330,6 @@ def get_history_endpoint():
         return jsonify({"code": 404, "data": []})
     history = get_history_smart(folder_path)
     return jsonify({"code": 200, "data": history})
-
-
-# =====================================================================
-# API: 闁归潧顑呮慨鈺傜┍濠靛棛鎽?
-# =====================================================================
-@biomanager_bp.route('/long_term_goals', methods=['GET'])
-def get_long_term_goals_endpoint():
-    folder = (request.args.get('folder') or '').strip()
-    if not folder:
-        return jsonify({"code": 400, "msg": "Missing folder"}), 400
-    if not os.path.isdir(folder):
-        return jsonify({"code": 400, "msg": f"Invalid folder: {folder}"}), 400
-    try:
-        payload = load_goal_profile(folder)
-        return jsonify({"code": 200, "msg": "ok", "data": payload})
-    except Exception as e:
-        return jsonify({"code": 500, "msg": str(e)}), 500
-
-
-@biomanager_bp.route('/long_term_goals', methods=['POST'])
-def save_long_term_goals_endpoint():
-    data = request.get_json() or {}
-    folder = str(data.get('folder') or '').strip()
-    if not folder:
-        return jsonify({"code": 400, "msg": "Missing folder"}), 400
-    if not os.path.isdir(folder):
-        return jsonify({"code": 400, "msg": f"Invalid folder: {folder}"}), 400
-
-    goals = data.get('goals')
-    try:
-        payload = save_goal_profile(folder, goals)
-        return jsonify({"code": 200, "msg": "saved", "data": payload})
-    except Exception as e:
-        return jsonify({"code": 500, "msg": str(e)}), 500
-
-
-# =====================================================================
-# API: 婵炴挸鎳樺▍搴ｆ媼閺夎法绠?
-# =====================================================================
-@biomanager_bp.route('/clear_memory', methods=['POST'])
-def clear_memory_endpoint():
-    data = request.get_json()
-    folder = data.get('folder')
-    if not folder:
-        return jsonify({"code": 400, "msg": "Missing folder"})
-
-    log_info(f"[Clear Memory] Request for: {folder}")
-    folder_variants = _folder_path_variants(folder) or {folder}
-
-    # 1. Clear Redis keys for all path variants.
-    if redis_client:
-        try:
-            keys_to_delete = set()
-            for p in folder_variants:
-                keys_to_delete.add(get_redis_key(p))
-                keys_to_delete.add(f"project_flow_legacy:history:{p}")
-                keys_to_delete.add(f"allocator:history:{p}")  # legacy key from removed planner
-            if keys_to_delete:
-                redis_client.delete(*list(keys_to_delete))
-        except Exception as e:
-            log_info(f"   - Redis cleanup error: {e}")
-
-    # 2. Clear on-disk chat snapshot for all path variants.
-    for p in folder_variants:
-        json_path = get_json_file_path(p)
-        if os.path.exists(json_path):
-            try:
-                os.remove(json_path)
-            except Exception:
-                pass
-        clear_history_archive(p)
-        summary_path = memory_summary_path(p)
-        if summary_path and os.path.exists(summary_path):
-            try:
-                os.remove(summary_path)
-            except Exception:
-                pass
-
-        # Also clear long-term goal profile files.
-        try:
-            goal_paths = [goals_path(p)]
-            for legacy_name in LEGACY_GOAL_FILE_NAMES:
-                goal_paths.append(os.path.join(p, legacy_name))
-            for goal_path in goal_paths:
-                if os.path.exists(goal_path):
-                    os.remove(goal_path)
-            clear_goal_profile(p)
-        except Exception as e:
-            log_info(f"   - Goal profile cleanup error: {e}")
-
-    # 3. Clear vector memory.
-    try:
-        mm = get_memory_manager()
-        if hasattr(mm, 'delete_project_memory'):
-            for p in folder_variants:
-                mm.delete_project_memory(p)
-    except Exception as e:
-        log_info(f"   - ChromaDB error: {e}")
-
-    # 4. Clear worker team roster from plan.json.
-    for p in folder_variants:
-        try:
-            plan_data = load_plan_json(p)
-            if isinstance(plan_data, dict) and plan_data.get("team_roster"):
-                plan_data["team_roster"] = []
-                save_plan_json(p, plan_data)
-        except Exception as e:
-            log_info(f"   - Roster cleanup error: {e}")
-
-    return jsonify({"code": 200, "msg": "All memories cleared."})
 
 
 @biomanager_bp.route('/reset_project_state', methods=['POST'])
@@ -691,20 +462,6 @@ def clear_plan_endpoint():
         )
     except Exception as e:
         return jsonify({"code": 500, "msg": str(e)})
-
-
-# =====================================================================
-# API: 闁煎嘲袟闁告帡鏀遍弻濠囧礂閸愨晜娈堕柟?
-# =====================================================================
-@biomanager_bp.route('/refresh_meta', methods=['POST'])
-def refresh_meta_endpoint():
-    """Legacy endpoint kept for compatibility after AI metadata removal."""
-    return jsonify({"code": 410, "msg": "AI metadata generation has been removed. Use optional file notes instead."}), 410
-
-
-def trigger_meta_refresh(folder: Optional[str], files: Optional[list]) -> dict:
-    """Legacy helper kept for compatibility after AI metadata removal."""
-    return {"ok": False, "code": 410, "msg": "AI metadata generation has been removed. Use optional file notes instead."}
 
 
 # =====================================================================
@@ -1092,9 +849,3 @@ def generate_project_map(project_path):
         get_db_objects=get_db_objects,
     )
 
-
-# =====================================================================
-# 妫ｅ唭?Layer 3 Reader - 閻庝絻澹堥崺鍛崉閸?(閻庡湱鍋炲鍌涚鐠囨彃顫ら柣妯垮煐閳?
-# =====================================================================
-def get_layer3_route(project_path):
-    return get_layer3_route_summary(project_path, get_db_objects=get_db_objects)

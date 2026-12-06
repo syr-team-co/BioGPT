@@ -275,40 +275,6 @@ def import_workflow_reference(
     return reference, plan
 
 
-def list_project_workflow_references(project_path: str, *, compact: bool = False) -> list[dict[str, Any]]:
-    rows = [row for row in _project_registry(project_path).get("references") or [] if isinstance(row, dict)]
-    rows.sort(key=lambda row: str(row.get("imported_at") or ""), reverse=True)
-    return [_reference_summary(row) for row in rows] if compact else rows
-
-
-def compact_project_workflow_references(project_path: str) -> list[dict[str, Any]]:
-    result: list[dict[str, Any]] = []
-    for reference in list_project_workflow_references(project_path):
-        if reference.get("status") != "active":
-            continue
-        result.append(
-            {
-                **_reference_summary(reference),
-                "steps": [
-                    {
-                        "id": step.get("id"),
-                        "title": step.get("title"),
-                        "scientific_purpose": step.get("scientific_purpose"),
-                        "required_inputs": step.get("required_inputs"),
-                        "expected_outputs": step.get("expected_outputs"),
-                        "method": step.get("method"),
-                        "applicability_conditions": step.get("applicability_conditions"),
-                        "limitations": step.get("limitations"),
-                    }
-                    for step in (reference.get("steps") or [])[:20]
-                    if isinstance(step, dict)
-                ],
-                "applicability_mapping": reference.get("applicability_mapping") or [],
-            }
-        )
-    return result[:8]
-
-
 def reconcile_project_workflow_reference_mappings(project_path: str) -> tuple[dict[str, Any] | None, bool]:
     plan = load_plan_json(project_path)
     if not isinstance(plan, dict):

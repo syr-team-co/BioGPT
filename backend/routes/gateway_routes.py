@@ -74,21 +74,6 @@ def _binding_mutation_error(exc: Exception):
     return jsonify({"code": 500, "msg": str(exc)}), 500
 
 
-@gateway_bp.route("/health", methods=["GET"])
-def gateway_health_endpoint():
-    return jsonify(
-        {
-            "code": 200,
-            "msg": "ok",
-            "data": {
-                "gateway": "ready",
-                "binding_engine": "ready",
-                "schema_version": 1,
-            },
-        }
-    )
-
-
 @gateway_bp.route("/bindings", methods=["GET"])
 def list_gateway_bindings_endpoint():
     project_path = str(

@@ -119,48 +119,6 @@ def generate_general_chat_response_stream(
     yield from _iter_completion_text(stream)
 
 
-def generate_analysis_content(
-    client,
-    *,
-    model: str,
-    user_input: str,
-    history_str: str,
-    real_path: str,
-    target_output_dir: str,
-    notes_str: str = "",
-) -> str:
-    sys_prompt = f"""
-You are a Python and R Data Analyst(BioGPT).
-        Python and R execution happens inside the current AI Chat temporary runtime session.
-        Dependencies installed by the code are for this chat session only and are not saved to a worker image.
-
-        Task:
-        1. First, briefly explain your analysis plan or data insights in natural language.
-        2. Then, produce the required code based on the target file, optional file notes, and the user’s request.
-
-        Target File: {real_path}
-        Output Dir: {target_output_dir}
-        Optional File Notes: {notes_str or "(none provided)"}
-
-        [Recent Conversation History]
-        {history_str}
-        Rules:
-        1. Write python or R code to solve: "{user_input}"
-        2. SAVE plots to the output directory using the variable `output_dir` (already set).
-        3. If loading a .rds file in R, use readRDS(file_path).
-        4. Python code MUST be wrapped in ```python ... ```; R code MUST be wrapped in ```R ... ```
-        5. Do NOT call setwd() anywhere in R code. Use absolute paths via `output_dir` and `file_path` variables.
-        6. Do NOT redefine `file_path` or `output_dir` variables — they are already injected at the top of the script.
-        """
-
-    resp = client.chat.completions.create(
-        model=model,
-        messages=[{"role": "system", "content": sys_prompt}],
-        temperature=1,
-    )
-    return _completion_text(resp)
-
-
 def generate_analysis_content_stream(
     client,
     *,

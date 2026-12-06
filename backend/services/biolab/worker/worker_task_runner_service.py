@@ -213,22 +213,6 @@ def _import_target(target: str) -> Callable[[dict[str, Any]], Any]:
     return value
 
 
-def run_durable_runner_probe(payload: dict[str, Any]) -> dict[str, Any]:
-    """Small importable task used for cross-process deployment validation."""
-    try:
-        delay_seconds = float(payload.get("delay_seconds") or 0.0)
-    except (TypeError, ValueError):
-        delay_seconds = 0.0
-    delay_seconds = min(30.0, max(0.0, delay_seconds))
-    if delay_seconds:
-        time.sleep(delay_seconds)
-    return {
-        "ok": True,
-        "probe": str(payload.get("probe") or "durable-runner"),
-        "delay_seconds": delay_seconds,
-    }
-
-
 def _begin_immediate(conn: sqlite3.Connection) -> None:
     conn.execute("BEGIN IMMEDIATE")
 
@@ -257,20 +241,6 @@ def _requeue_expired_locked(conn: sqlite3.Connection, now: float) -> int:
         (STATE_PENDING, now, now, STATE_STARTED, now),
     ).rowcount
     return int(cancelled or 0) + int(requeued or 0)
-
-
-def requeue_expired_tasks() -> int:
-    conn = _connect()
-    try:
-        _begin_immediate(conn)
-        changed = _requeue_expired_locked(conn, time.time())
-        conn.commit()
-        return changed
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
 
 
 def _prune_terminal_locked(conn: sqlite3.Connection) -> None:

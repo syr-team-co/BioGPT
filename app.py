@@ -64,20 +64,6 @@ def on_leave(data):
         leave_room(room)
         print(f"🔌 Client left room: {room}")
 
-def extract_code_and_image_names(text):
-    # 正则表达式匹配Python代码
-    code_pattern = r'python(.*?)'
-    python_code = re.search(code_pattern, text, re.DOTALL).group(1).strip()
-
-    # 正则表达式匹配【】中的图像名
-    image_name_pattern = r'【(.*?)】'
-
-
-    # 使用正则表达式提取图像名
-    image_name_match = re.search(image_name_pattern, text)
-    image_name = image_name_match.group(1) if image_name_match else ''
-
-    return python_code, image_name
 
 def _register_blueprints() -> None:
     from backend.routes.registry import register_blueprints

@@ -458,36 +458,6 @@ def list_folder_files(folder_path: str, *, limit: int = 20, include_dirs: bool =
     return rows[: max(1, min(int(limit or 20), 500))], target_project
 
 
-def save_data_text(
-    *,
-    project_path: str,
-    file_id: int,
-    sha256: str,
-    version: str,
-    opener_strategy: str,
-    probable_encoding: str,
-    is_binary: bool,
-    payload_json: Any,
-) -> dict[str, Any]:
-    index = load_project_file_index(project_path)
-    rows = index.get("data_texts") or []
-    row = {
-        "id": _allocate_id("data_text"),
-        "file_id": int(file_id),
-        "sha256": str(sha256 or "").strip() or None,
-        "version": str(version or "").strip() or "0.1",
-        "opener_strategy": str(opener_strategy or "").strip() or "unknown",
-        "probable_encoding": str(probable_encoding or "").strip() or "unknown",
-        "is_binary": bool(is_binary),
-        "payload_json": payload_json,
-        "created_at": _now_iso(),
-    }
-    rows.append(row)
-    index["data_texts"] = rows
-    save_project_file_index(project_path, index)
-    return row
-
-
 def get_latest_data_text(*, project_path: str, file_id: int) -> dict[str, Any] | None:
     rows = [row for row in (load_project_file_index(project_path).get("data_texts") or []) if int((row or {}).get("file_id") or 0) == int(file_id)]
     rows.sort(key=lambda item: int(item.get("id") or 0), reverse=True)
@@ -571,91 +541,10 @@ def create_job(*, project_path: str, file_id: int, initial_status: str = JOB_STA
     return row
 
 
-def get_job(job_id: int) -> tuple[dict[str, Any] | None, str | None]:
-    safe_job_id = int(job_id or 0)
-    if safe_job_id <= 0:
-        return None, None
-    global_index = _load_global_index()
-    for item in global_index.get("jobs") or []:
-        if int((item or {}).get("id") or 0) != safe_job_id:
-            continue
-        project_path = str(item.get("project_path") or "").strip()
-        index = load_project_file_index(project_path)
-        for row in index.get("jobs") or []:
-            if int((row or {}).get("id") or 0) == safe_job_id:
-                return row, project_path
-    return None, None
-
-
 def list_jobs_for_file(*, project_path: str, file_id: int, limit: int = 50) -> list[dict[str, Any]]:
     rows = [row for row in (load_project_file_index(project_path).get("jobs") or []) if int((row or {}).get("file_id") or 0) == int(file_id)]
     rows.sort(key=lambda item: int(item.get("id") or 0), reverse=True)
     return rows[: max(1, min(int(limit or 50), 200))]
-
-
-def update_job(
-    job_id: int,
-    *,
-    status: str,
-    error_message: str | None = None,
-    force: bool = False,
-) -> dict[str, Any] | None:
-    job, project_path = get_job(job_id)
-    if job is None or not project_path:
-        return None
-    current = normalize_job_status(job.get("status"))
-    target = normalize_job_status(status)
-    if not force and not can_transition_status(current, target):
-        return job
-    now_iso = _now_iso()
-    job["status"] = target
-    job["updated_at"] = now_iso
-    if target == JOB_STATUS_RUNNING and not job.get("started_at"):
-        job["started_at"] = now_iso
-    if target in {JOB_STATUS_SUCCEEDED, JOB_STATUS_FAILED, JOB_STATUS_TIMEOUT}:
-        job["finished_at"] = now_iso
-    elif target in {JOB_STATUS_PENDING, JOB_STATUS_RUNNING}:
-        job["finished_at"] = None
-    if error_message is not None:
-        job["error_message"] = str(error_message)[:2000]
-    elif target in {JOB_STATUS_RUNNING, JOB_STATUS_SUCCEEDED}:
-        job["error_message"] = None
-
-    index = load_project_file_index(project_path)
-    rows = index.get("jobs") or []
-    for item in rows:
-        if int((item or {}).get("id") or 0) == int(job_id):
-            item.update(job)
-            break
-    index["jobs"] = rows
-    save_project_file_index(project_path, index)
-    _upsert_global_job_summary(job, project_path)
-    return job
-
-
-def sweep_stale_jobs_for_file(*, project_path: str, file_id: int, logs_dir: str, timeout_seconds: int | None = None) -> list[int]:
-    effective_timeout = timeout_seconds if timeout_seconds and timeout_seconds > 0 else get_job_timeout_seconds()
-    now = utc_now()
-    timed_out: list[int] = []
-    for job in list_jobs_for_file(project_path=project_path, file_id=file_id, limit=200):
-        status = normalize_job_status(job.get("status"))
-        if status not in {JOB_STATUS_PENDING, JOB_STATUS_RUNNING}:
-            continue
-        last_signal = None
-        log_path = job_log_path(logs_dir, int(job.get("id") or 0))
-        if os.path.exists(log_path):
-            last_signal = datetime.fromtimestamp(os.path.getmtime(log_path), tz=timezone.utc)
-        if last_signal is None:
-            last_signal = _dt_from_value(job.get("updated_at")) or _dt_from_value(job.get("started_at"))
-        if last_signal is None:
-            continue
-        if (now - last_signal).total_seconds() <= effective_timeout:
-            continue
-        message = f"Job timeout after {int((now - last_signal).total_seconds())}s without heartbeat."
-        updated = update_job(int(job.get("id") or 0), status=JOB_STATUS_TIMEOUT, error_message=message, force=True)
-        if updated is not None:
-            timed_out.append(int(job.get("id") or 0))
-    return timed_out
 
 
 def get_file_bundle_by_path(path: str, *, auto_register: bool = False) -> dict[str, Any]:
@@ -681,13 +570,6 @@ def get_file_bundle_by_path(path: str, *, auto_register: bool = False) -> dict[s
         "meta_text": get_latest_meta_text(project_path=project_path, file_id=int(file_record.get("id") or 0)),
         "file_notes": get_latest_file_notes(project_path=project_path, file_id=int(file_record.get("id") or 0)),
     }
-
-
-def get_file_record_by_id(*, project_path: str, file_id: int) -> dict[str, Any] | None:
-    for item in load_project_file_index(project_path).get("files") or []:
-        if int((item or {}).get("id") or 0) == int(file_id or 0):
-            return item
-    return None
 
 
 def get_folder_file_notes_entries(folder_path: str, *, limit: int = 20, include_dirs: bool = False) -> tuple[list[dict[str, Any]], str]:

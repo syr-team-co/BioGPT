@@ -87,39 +87,6 @@ def load_worker_skill_records(*, worker_id: int | None = None) -> list[dict[str,
 
 
 
-def _is_worker_local_skill(record: dict[str, Any]) -> bool:
-    source = record.get("source") if isinstance(record.get("source"), dict) else {}
-    if source:
-        return True
-    skill_dir = str(record.get("skill_dir") or "")
-    return "/workers/" in skill_dir or "worker-local" in str(record.get("category") or "").lower()
-
-
-def _skill_source_label(record: dict[str, Any]) -> str:
-    source = record.get("source") if isinstance(record.get("source"), dict) else {}
-    if source:
-        return str(
-            source.get("slug")
-            or source.get("repo_url")
-            or source.get("source_type")
-            or "worker-local"
-        ).strip() or "worker-local"
-    return "built-in"
-
-
-def _skill_description(record: dict[str, Any], *, limit: int = 220) -> str:
-    desc = str(record.get("description") or "").replace("\n", " ").strip()
-    if len(desc) > limit:
-        desc = desc[:limit].rstrip() + "..."
-    return desc
-
-
-def _truncate_skill_markdown(text: str, *, limit: int) -> str:
-    clean = str(text or "").strip()
-    if len(clean) <= limit:
-        return clean
-    return clean[: max(0, limit)].rstrip() + "\n\n[... skill instructions truncated ...]"
-
 def build_worker_openai_tools(*, worker_id: int | None = None) -> list[dict[str, Any]]:
     tools: list[dict[str, Any]] = []
     for record in load_worker_skill_records(worker_id=worker_id):
@@ -177,22 +144,3 @@ def select_worker_reference_skill_records(
         total_chars += len(section_text)
     return selected
 
-
-def build_worker_reference_skill_prompt(
-    *,
-    worker_id: int | None = None,
-    max_sections: int | None = None,
-    max_chars: int | None = None,
-) -> str:
-    sections = [
-        str(record.get("reference_section_text") or "").strip()
-        for record in select_worker_reference_skill_records(
-            worker_id=worker_id,
-            max_sections=max_sections,
-            max_chars=max_chars,
-        )
-        if str(record.get("reference_section_text") or "").strip()
-    ]
-    if not sections:
-        return ""
-    return "# Worker Reference Skills\n\n" + "\n\n".join(sections)

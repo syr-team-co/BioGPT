@@ -95,26 +95,6 @@ def test_legacy_entry_fails_closed_until_verified_cutover(configured, tmp_path):
     assert not before.exists() and not binding.is_marked(tmp_path)
 
 
-def test_all_chat_and_action_entry_points_share_new_default(configured, tmp_path):
-    app = Flask(__name__)
-    worker = Blueprint('worker', __name__)
-    worker.add_url_rule('/api/worker/chat/send', 'send', lambda: jsonify(ok=True), methods=['POST'])
-    worker.add_url_rule('/api/worker/execution-session/actions', 'actions', lambda: jsonify(ok=True), methods=['POST'])
-    app.register_blueprint(worker)
-    bootstrap.install(app)
-    for index, endpoint in enumerate(('/api/worker/chat/send', '/api/worker/execution-session/actions')):
-        root = tmp_path / str(index)
-        root.mkdir()
-        response = app.test_client().post(endpoint, json={'current_folder': str(root)})
-        assert response.status_code == 200
-        assert binding.resolve(root)
-    legacy = tmp_path / 'old'
-    seed(legacy)
-    response = app.test_client().post('/api/worker/chat/send', json={'current_folder': str(legacy)})
-    assert response.status_code == 409
-    assert response.json['error_code'] == 'mapcore_migration_required'
-
-
 @pytest.mark.parametrize('payload', [[], [1], 'not an object', 42, True])
 def test_authority_guard_rejects_non_object_json_before_dispatch(monkeypatch, payload):
     app = Flask(__name__)

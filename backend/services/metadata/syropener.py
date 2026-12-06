@@ -539,10 +539,6 @@ def handle_tar(path: str, max_chars: int, sample_lines: int, seed: int) -> Tuple
     except Exception as e:
         return f"[tar open failed] {e}", {"error": str(e), "parser": "error"}
 
-def handle_binary(fp: str, max_chars: int) -> Tuple[str, dict]:
-    with open(fp, "rb") as f:
-        raw = f.read(1024)
-    return clamp(ascii_hex_preview(raw, 512), max_chars), {"mode": "binary-hex-preview", "parser": "binary"}
 
 def handle_npz(path: str, max_chars: int) -> Tuple[str, dict]:
     try:
@@ -852,10 +848,4 @@ def main():
 
 if __name__ == "__main__":
     main()
-
-
-
-
-
-
 

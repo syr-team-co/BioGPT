@@ -497,32 +497,6 @@ class WorkerRuntime:
             _write_state_file(worker_id, state)
         return state
 
-    @staticmethod
-    def register_tool(worker_id: int, tool: str, path: str, *, container: Any | None = None, version: str | None = None, source: str = "registered") -> dict[str, Any]:
-        worker_id = int(worker_id or 0)
-        tool = str(tool or "").strip()
-        path = str(path or "").strip()
-        if worker_id <= 0 or not tool or not path:
-            return {}
-        state = WorkerRuntime.load_state(worker_id, container=container, allow_stale=True) or {
-            "schema_version": RUNTIME_STATE_SCHEMA_VERSION,
-            "worker_id": worker_id,
-            "checked_at": _utc_now_iso(),
-            "tools": {},
-        }
-        if container is not None and _has_container_identity(container):
-            state.update(_container_identity(container))
-        tools = state.get("tools") if isinstance(state.get("tools"), dict) else {}
-        tools[tool] = {
-            "available": True,
-            "path": path,
-            "version": str(version or "").strip(),
-            "checked_at": _utc_now_iso(),
-            "source": source,
-        }
-        state["tools"] = tools
-        state["checked_at"] = _utc_now_iso()
-        return WorkerRuntime.save_state(worker_id, state)
 
     @staticmethod
     def inspect(worker_id: int, *, container: Any | None = None, worker: Any | None = None, host_work_dir: str | None = None, force: bool = False, tools: Iterable[str] | None = None) -> dict[str, Any]:
@@ -642,21 +616,6 @@ class WorkerRuntime:
             "source": source,
         }
 
-    @staticmethod
-    def validate_tool(worker_id: int, tool: str, *, container: Any | None = None, worker: Any | None = None, host_work_dir: str | None = None) -> dict[str, Any]:
-        state = WorkerRuntime.load_state(int(worker_id or 0), container=container, allow_stale=True) or {}
-        tool_state = ((state.get("tools") if isinstance(state, dict) else {}) or {}).get(tool) or {}
-        path = str(tool_state.get("path") or "").strip() if isinstance(tool_state, dict) else ""
-        if not path:
-            return WorkerRuntime.resolve_tool(worker_id, tool, container=container, worker=worker, host_work_dir=host_work_dir, force=True)
-        if container is None:
-            container = WorkerRuntime.start_container(worker_id, worker=worker, host_work_dir=host_work_dir)
-        if container is None:
-            return {"available": False, "path": None, "version": None, "checked_at": _utc_now_iso(), "error": ContainerManager.last_worker_start_error()}
-        exit_code, _ = ContainerManager.exec_command(container, f"test -x {shlex.quote(path)}", workdir=PROJECT_DATA_MOUNT)
-        if exit_code == 0:
-            return dict(tool_state)
-        return WorkerRuntime.resolve_tool(worker_id, tool, container=container, worker=worker, host_work_dir=host_work_dir, force=True)
 
     @staticmethod
     def resolve_tool(worker_id: int, tool: str, *, container: Any | None = None, worker: Any | None = None, host_work_dir: str | None = None, force: bool = False) -> dict[str, Any]:
@@ -741,42 +700,10 @@ class WorkerRuntime:
         with tool_profile.stage("docker_stream_start"):
             return ContainerManager.exec_run_streaming(container, resolved_command, workdir=workdir or PROJECT_DATA_MOUNT)
 
-    @staticmethod
-    def new_process_id(worker_id: int) -> str:
-        return f"{int(worker_id or 0)}_{int(time.time())}_{uuid.uuid4().hex[:12]}"
 
-    @staticmethod
-    def put_process(job_id: str, record: dict[str, Any]) -> dict[str, Any]:
-        with _RUNTIME_STATE_LOCK:
-            _PROCESS_JOBS[str(job_id)] = dict(record)
-            return _PROCESS_JOBS[str(job_id)]
 
-    @staticmethod
-    def get_process(job_id: str) -> dict[str, Any] | None:
-        with _RUNTIME_STATE_LOCK:
-            job = _PROCESS_JOBS.get(str(job_id))
-            return job if job is None else dict(job)
 
-    @staticmethod
-    def update_process(job_id: str, **updates: Any) -> dict[str, Any]:
-        with _RUNTIME_STATE_LOCK:
-            current = dict(_PROCESS_JOBS.get(str(job_id)) or {})
-            current.update(updates)
-            _PROCESS_JOBS[str(job_id)] = current
-            return current
 
-    @staticmethod
-    def processes_for_worker(worker_id: int, *, status: str | None = None) -> list[str]:
-        worker_id = int(worker_id or 0)
-        with _RUNTIME_STATE_LOCK:
-            out = []
-            for job_id, job in _PROCESS_JOBS.items():
-                if int(job.get("worker_id") or 0) != worker_id:
-                    continue
-                if status and str(job.get("status") or "") != status:
-                    continue
-                out.append(job_id)
-            return out
 
     @staticmethod
     def refresh_after_mutation(worker_id: int, *, container: Any | None = None, worker: Any | None = None, host_work_dir: str | None = None) -> dict[str, Any]:

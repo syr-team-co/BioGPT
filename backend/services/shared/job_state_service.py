@@ -64,10 +64,6 @@ def normalize_job_status(raw_status: str | None) -> str:
     return _STATUS_ALIASES.get(clean, clean)
 
 
-def is_terminal_status(status: str | None) -> bool:
-    return normalize_job_status(status) in _TERMINAL_STATUSES
-
-
 def can_transition_status(current_status: str | None, target_status: str | None) -> bool:
     current = normalize_job_status(current_status)
     target = normalize_job_status(target_status)
@@ -95,15 +91,6 @@ def job_log_path(logs_dir: str, job_id: int) -> str:
 
 def job_heartbeat_path(logs_dir: str, job_id: int) -> str:
     return os.path.join(logs_dir, f"job_{job_id}.heartbeat")
-
-
-def touch_job_heartbeat(logs_dir: str, job_id: int, at: datetime | None = None) -> str:
-    os.makedirs(logs_dir, exist_ok=True)
-    beat_time = at or utc_now()
-    heartbeat_file = job_heartbeat_path(logs_dir, job_id)
-    with open(heartbeat_file, "w", encoding="utf-8") as f:
-        f.write(beat_time.isoformat())
-    return heartbeat_file
 
 
 def _mtime_to_utc(path: str) -> datetime:
@@ -175,30 +162,8 @@ def transition_job_state(
     return JobTransitionResult(True, previous, new_status, "")
 
 
-def mark_job_running(db_session, job_model, job_id: int, *, force: bool = False) -> JobTransitionResult:
-    return transition_job_state(db_session, job_model, job_id, JOB_STATUS_RUNNING, force=force)
-
-
 def mark_job_succeeded(db_session, job_model, job_id: int, *, force: bool = False) -> JobTransitionResult:
     return transition_job_state(db_session, job_model, job_id, JOB_STATUS_SUCCEEDED, force=force)
-
-
-def mark_job_failed(
-    db_session,
-    job_model,
-    job_id: int,
-    message: str,
-    *,
-    force: bool = True,
-) -> JobTransitionResult:
-    return transition_job_state(
-        db_session,
-        job_model,
-        job_id,
-        JOB_STATUS_FAILED,
-        error_message=message,
-        force=force,
-    )
 
 
 def mark_job_timeout(

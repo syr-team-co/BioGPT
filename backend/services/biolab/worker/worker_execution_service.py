@@ -762,15 +762,6 @@ def _truncate_log_text(value: Any, limit: int = 1200) -> str:
     return text[:limit] + "\n... [truncated]"
 
 
-def _worker_chat_success_detail(value: Any, limit: int = 6000) -> str:
-    text = str(value or "").strip()
-    if not text:
-        return "Done."
-    if len(text) <= limit:
-        return text
-    return text[:limit].rstrip() + "\n\n[... summary truncated in chat; see the report artifact for full details ...]"
-
-
 _ANSI_ESCAPE_RE = re.compile(r'\x1b\[[0-9;]*[A-Za-z]|\x1b\][^\x07]*\x07|\x1b[^[]')
 _TQDM_PROGRESS_LINE_RE = re.compile(
     r"^\s*(?:\d{1,3}%\|.*\|\s*\d+/\d+\s*\[.*(?:it/s|s/it|<).*\]|\d+/\d+\s*\[.*(?:it/s|s/it).*\])\s*$"
@@ -1151,131 +1142,6 @@ def _build_python_checkpoint_restore_step(
     }
 
 
-def _build_python_step_runner_source() -> str:
-    return r'''
-import json
-import os
-import sys
-import time
-import traceback
-import types
-
-PREFIX = "__BIOLAB_STEP_EVENT__"
-
-
-def _atomic_write_json(path, payload):
-    tmp_path = f"{path}.tmp"
-    with open(tmp_path, "w", encoding="utf-8") as fh:
-        json.dump(payload, fh, ensure_ascii=False, indent=2)
-    os.replace(tmp_path, path)
-
-
-def _snapshot_loaded_objects(ns):
-    names = []
-    for key, value in ns.items():
-        if str(key).startswith("__"):
-            continue
-        if isinstance(value, types.ModuleType):
-            continue
-        if isinstance(value, type):
-            continue
-        if callable(value):
-            continue
-        names.append(str(key))
-    names.sort()
-    return names[:80]
-
-
-def _emit(report, event, report_path):
-    report["events"].append(event)
-    print(PREFIX + json.dumps(event, ensure_ascii=False), flush=True)
-    _atomic_write_json(report_path, report)
-
-
-def main():
-    if len(sys.argv) < 3:
-        print("Usage: step_runner.py <plan_json> <report_json>", file=sys.stderr)
-        return 2
-    plan_path = sys.argv[1]
-    report_path = sys.argv[2]
-    with open(plan_path, "r", encoding="utf-8") as fh:
-        payload = json.load(fh)
-    steps = payload.get("steps") or []
-    report = {"events": [], "loaded_objects": []}
-    globals_ns = {"__name__": "__main__", "__file__": "<biolab_execution_session>"}
-    os.chdir("/workspace/project_data")
-    _atomic_write_json(report_path, report)
-    for index, step in enumerate(steps, start=1):
-        title = str(step.get("title") or f"Step {index}").strip() or f"Step {index}"
-        goal = str(step.get("goal") or "").strip()
-        code = str(step.get("code") or "")
-        started_event = {
-            "type": "step_started",
-            "index": index,
-            "title": title,
-            "goal": goal,
-            "timestamp": int(time.time() * 1000),
-            "loaded_objects": _snapshot_loaded_objects(globals_ns),
-        }
-        _emit(report, started_event, report_path)
-        try:
-            compiled = compile(code, f"<biolab_step_{index}>", "exec")
-            exec(compiled, globals_ns, globals_ns)
-        except Exception as exc:
-            loaded_objects = _snapshot_loaded_objects(globals_ns)
-            report["loaded_objects"] = loaded_objects
-            failed_event = {
-                "type": "step_failed",
-                "index": index,
-                "title": title,
-                "goal": goal,
-                "timestamp": int(time.time() * 1000),
-                "error": str(exc),
-                "traceback": traceback.format_exc(),
-                "loaded_objects": loaded_objects,
-            }
-            _emit(report, failed_event, report_path)
-            return 1
-        loaded_objects = _snapshot_loaded_objects(globals_ns)
-        report["loaded_objects"] = loaded_objects
-        completed_event = {
-            "type": "step_completed",
-            "index": index,
-            "title": title,
-            "goal": goal,
-            "timestamp": int(time.time() * 1000),
-            "loaded_objects": loaded_objects,
-        }
-        _emit(report, completed_event, report_path)
-    _atomic_write_json(report_path, report)
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
-'''.strip() + "\n"
-
-
-def _parse_step_runner_output(raw_output: str) -> tuple[str, list[dict[str, Any]]]:
-    text = str(raw_output or "")
-    events: list[dict[str, Any]] = []
-    cleaned_lines: list[str] = []
-    for line in text.splitlines():
-        if line.startswith(_STEP_EVENT_PREFIX):
-            raw = line[len(_STEP_EVENT_PREFIX):].strip()
-            try:
-                payload = json.loads(raw)
-            except Exception:
-                cleaned_lines.append(line)
-                continue
-            if isinstance(payload, dict):
-                events.append(payload)
-            continue
-        cleaned_lines.append(line)
-    cleaned = "\n".join(cleaned_lines).strip()
-    return cleaned, events
-
-
 def _select_step_checkpoint_candidate(project_folder: str, step: dict[str, Any]) -> str | None:
     outputs = _normalize_output_files(step.get("outputs", []))
     existing: list[str] = []
@@ -1295,50 +1161,6 @@ def _select_step_checkpoint_candidate(project_folder: str, step: dict[str, Any])
         if os.path.exists(host_hint):
             return rel_hint
     return None
-
-
-def _run_python_step_plan(
-    *,
-    current_folder: str,
-    node_logs_dir: str,
-    node_logs_rel_dir: str,
-    attempt: int,
-    planned_steps: list[dict[str, Any]],
-    container_manager,
-    container,
-) -> tuple[int, str, list[dict[str, Any]]]:
-    plan_filename = f"execution_steps.try{attempt + 1}.json"
-    runner_filename = f"execution_step_runner.try{attempt + 1}.py"
-    report_filename = f"execution_step_report.try{attempt + 1}.json"
-    plan_path = os.path.join(node_logs_dir, plan_filename)
-    runner_path = os.path.join(node_logs_dir, runner_filename)
-    report_path = os.path.join(node_logs_dir, report_filename)
-
-    with open(plan_path, "w", encoding="utf-8") as fh:
-        json.dump({"steps": planned_steps}, fh, ensure_ascii=False, indent=2)
-    with open(runner_path, "w", encoding="utf-8") as fh:
-        fh.write(_build_python_step_runner_source())
-
-    plan_rel = f"{node_logs_rel_dir}/{plan_filename}".replace("\\", "/")
-    runner_rel = f"{node_logs_rel_dir}/{runner_filename}".replace("\\", "/")
-    report_rel = f"{node_logs_rel_dir}/{report_filename}".replace("\\", "/")
-    run_cmd = (
-        "cd /workspace/project_data && "
-        f"python3 -u {shlex.quote(runner_rel)} {shlex.quote(plan_rel)} {shlex.quote(report_rel)}"
-    )
-    exit_code, output = container_manager.exec_command(container, run_cmd)
-    cleaned_output, events = _parse_step_runner_output(output or "")
-    if not events:
-        try:
-            if os.path.exists(report_path):
-                with open(report_path, "r", encoding="utf-8") as fh:
-                    report = json.load(fh)
-                raw_events = report.get("events") if isinstance(report, dict) else []
-                if isinstance(raw_events, list):
-                    events = [item for item in raw_events if isinstance(item, dict)]
-        except Exception:
-            pass
-    return exit_code, cleaned_output, events
 
 
 def _replay_execution_session_step_events(

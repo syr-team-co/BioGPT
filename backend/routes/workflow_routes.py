@@ -9,12 +9,7 @@ from flask import Blueprint, jsonify, request
 from app_config import CONFIG
 from backend.services.biolab.project_flow_service import publish_plan_update
 from backend.services.shared.openai_client_service import resolve_openai_route
-from backend.services.workflow.workflow_reference_service import (
-    import_workflow_reference,
-    list_project_workflow_references,
-    list_workflow_references,
-    save_workflow_reference,
-)
+from backend.services.workflow.workflow_reference_service import import_workflow_reference, list_workflow_references, save_workflow_reference
 from util import final_data
 
 workflow_bp = Blueprint("workflow_planner", __name__, url_prefix="/api/workflow")
@@ -168,14 +163,6 @@ def workflow_references_endpoint():
     except ValueError as exc:
         return jsonify(final_data(400, str(exc), None)), 400
     return jsonify(final_data(200, "Workflow reference saved", reference)), 200
-
-
-@workflow_bp.route("/references/project", methods=["GET"])
-def project_workflow_references_endpoint():
-    folder = str(request.args.get("folder") or request.args.get("project_path") or "").strip()
-    if not folder:
-        return jsonify(final_data(400, "Folder required", None)), 400
-    return jsonify(final_data(200, "ok", {"references": list_project_workflow_references(folder)})), 200
 
 
 @workflow_bp.route("/references/import", methods=["POST"])

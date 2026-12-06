@@ -1,16 +1,15 @@
 # syrBioGPT
 
-syrBioGPT (shown as **BioGPT** in the interface) is a local AI workbench for bioinformatics and biomedical data analysis. You describe a research question in plain language. An AI Specialist writes a task card you can review, and only after you confirm it does the Specialist run the analysis inside an isolated container. Results, code and every step are kept in the project folder, so a task can be inspected, rerun or resumed.
+syrBioGPT is a local AI workbench for bioinformatics and biomedical data analysis. You describe a research question in plain language. An AI Specialist writes a task card you can review, and only after you confirm it does the Specialist run the analysis inside an isolated container. Results, code and every step are kept in the project folder, so a task can be inspected, rerun or resumed.
 
 Current version: `0.1.2` · Intended use: one machine, trusted users, Docker deployment (Linux x86_64 or Windows with WSL2)
 
-> **This is a vibe-coding project.** See [what that means](#about-vibe-coding) below.
+syrBioGPT is a vibe-coding project: the author designs and directs it, and AI coding assistants write the code.
 
 ---
 
 ## Contents
 
-- [About vibe coding](#about-vibe-coding)
 - [What it does](#what-it-does)
 - [How a task runs](#how-a-task-runs)
 - [Features](#features)
@@ -22,19 +21,6 @@ Current version: `0.1.2` · Intended use: one machine, trusted users, Docker dep
 - [Troubleshooting](#troubleshooting)
 - [Known limitations](#known-limitations)
 - [Documentation](#documentation)
-
----
-
-## About vibe coding
-
-Almost none of this code was typed line by line by a person. A human states the requirements and sets the direction; AI coding assistants do the design, implementation, tests and documentation. Most commits are authored by an AI assistant.
-
-What this means for you:
-
-- **It changes quickly, and interfaces may change.** Read the commit history and `docs/` before upgrading, and back up first.
-- **Quality rests on tests and real tasks.** The repository has more than two hundred pytest files, and important changes are tried on real tasks in an isolated environment before they go live. It has not had an independent code review or security audit.
-- **Treat conclusions as drafts to be checked.** The platform verifies that the planned files were delivered. It does not judge whether a scientific conclusion is correct.
-- **Documentation can lag behind the code.** Where they disagree, the code and the actual behaviour are right. Issues are welcome.
 
 ---
 

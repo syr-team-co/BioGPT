@@ -46,33 +46,6 @@ def _sanitize_goal_text(value: Any) -> str:
     return text[:300]
 
 
-def _normalize_goals(raw_goals: Any) -> list[dict[str, Any]]:
-    normalized: list[dict[str, Any]] = []
-    if not isinstance(raw_goals, list):
-        return normalized
-
-    seen: set[str] = set()
-    for idx, item in enumerate(raw_goals):
-        if not isinstance(item, dict):
-            continue
-        text = _sanitize_goal_text(item.get("text"))
-        if not text:
-            continue
-        dedup_key = text.lower()
-        if dedup_key in seen:
-            continue
-        seen.add(dedup_key)
-        goal_id = str(item.get("id") or f"goal_{idx + 1}")
-        normalized.append(
-            {
-                "id": goal_id,
-                "text": text,
-                "completed": bool(item.get("completed", False)),
-            }
-        )
-    return normalized
-
-
 def _render_markdown(goals: list[dict[str, Any]], updated_at: str) -> str:
     lines: list[str] = [GOAL_BLOCK_START, GOAL_SECTION_HEADER, f"_Last Updated: {updated_at}_", ""]
     if goals:
@@ -226,21 +199,3 @@ def load_goal_profile(project_path: str) -> dict[str, Any]:
         "current_goal": current_goal,
     }
 
-
-def save_goal_profile(project_path: str, raw_goals: Any) -> dict[str, Any]:
-    goals = _normalize_goals(raw_goals)
-    updated_at = _now_iso()
-    content = _read_profile_content(project_path)
-    updated_profile = _update_profile_with_goals(content, goals, updated_at)
-    target_path = _goal_file_path(project_path)
-    ensure_biolab_dir(project_path)
-    with open(target_path, "w", encoding="utf-8") as fh:
-        fh.write(updated_profile)
-
-    current_goal = next((g for g in goals if not g.get("completed")), None)
-    return {
-        "file_path": target_path,
-        "updated_at": updated_at,
-        "goals": goals,
-        "current_goal": current_goal,
-    }

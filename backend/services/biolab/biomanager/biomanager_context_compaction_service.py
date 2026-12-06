@@ -9,13 +9,6 @@ def estimate_tokens(text: str | None) -> int:
     return max(1, (len(content) + 3) // 4)
 
 
-def _normalize_message_role(raw_role: str | None) -> str:
-    role = str(raw_role or "").strip().lower()
-    if role == "pi":
-        return "assistant"
-    return "user"
-
-
 def _normalize_message_content(message_obj: dict[str, Any]) -> str:
     role = str(message_obj.get("role") or "").strip().lower()
     content = str(message_obj.get("content") or "")
@@ -24,19 +17,6 @@ def _normalize_message_content(message_obj: dict[str, Any]) -> str:
         worker_type = str(message_obj.get("workerType") or "UnknownWorker")
         return f"[Worker:{worker_type}] {content}"
     return content
-
-
-def _message_token_cost(message_obj: dict[str, Any]) -> int:
-    role = str(message_obj.get("role") or "").strip()
-    content = _normalize_message_content(message_obj)
-    return estimate_tokens(f"{role}: {content}") + 2
-
-
-def _message_to_model_message(message_obj: dict[str, Any]) -> dict[str, str]:
-    return {
-        "role": _normalize_message_role(message_obj.get("role")),
-        "content": _normalize_message_content(message_obj),
-    }
 
 
 def _format_messages_for_summary(messages: list[dict[str, Any]], max_tokens: int) -> str:
@@ -125,109 +105,3 @@ Keep under 1200 words.
         pass
     return _fallback_summary(previous_summary, older_messages)
 
-
-def _take_recent_messages_by_tokens(
-    messages: list[dict[str, Any]],
-    *,
-    token_budget: int,
-) -> list[dict[str, Any]]:
-    if not messages:
-        return []
-
-    budget = max(200, int(token_budget or 0))
-    selected: list[dict[str, Any]] = []
-    used = 0
-    for msg in reversed(messages):
-        cost = _message_token_cost(msg)
-        if selected and used + cost > budget:
-            break
-        selected.append(msg)
-        used += cost
-    selected.reverse()
-    return selected
-
-
-def _find_message_index(messages: list[dict[str, Any]], target_message_id: str | None) -> int:
-    needle = str(target_message_id or "").strip()
-    if not needle:
-        return 0
-    for idx, msg in enumerate(messages):
-        if str(msg.get("id") or "").strip() == needle:
-            return idx
-    return 0
-
-
-def build_context_with_compaction(
-    *,
-    all_messages: list[dict[str, Any]],
-    latest_compaction: dict[str, Any] | None,
-    client,
-    compact_model: str,
-    context_max_tokens: int,
-    recent_tokens: int,
-    compact_trigger_tokens: int,
-    compact_input_max_tokens: int,
-) -> dict[str, Any]:
-    messages = [m for m in (all_messages or []) if isinstance(m, dict) and m.get("content") is not None]
-    if not messages:
-        return {
-            "summary": "",
-            "recent_messages": [],
-            "model_messages": [],
-            "compacted": False,
-            "first_kept_message_id": None,
-            "source_message_ids": [],
-            "tokens_before": 0,
-            "tokens_after": 0,
-        }
-
-    previous_summary = str((latest_compaction or {}).get("summary") or "").strip()
-    previous_first_kept = str((latest_compaction or {}).get("first_kept_message_id") or "").strip() or None
-    unsummarized_start = _find_message_index(messages, previous_first_kept)
-    unsummarized_messages = messages[unsummarized_start:]
-
-    recent_msgs = _take_recent_messages_by_tokens(
-        unsummarized_messages,
-        token_budget=recent_tokens,
-    )
-    recent_ids = {str(m.get("id") or "") for m in recent_msgs}
-    older_msgs = [m for m in unsummarized_messages if str(m.get("id") or "") not in recent_ids]
-
-    older_tokens = sum(_message_token_cost(x) for x in older_msgs)
-    compacted = False
-    summary = previous_summary
-    source_message_ids: list[str] = []
-    first_kept_message_id = previous_first_kept
-
-    if older_msgs and older_tokens >= max(200, int(compact_trigger_tokens or 0)):
-        summary = summarize_for_compaction(
-            client=client,
-            model=compact_model,
-            previous_summary=previous_summary,
-            older_messages=older_msgs,
-            max_input_tokens=max(1000, int(compact_input_max_tokens or 0)),
-        )
-        compacted = True
-        source_message_ids = [str(m.get("id") or "") for m in older_msgs if str(m.get("id") or "").strip()]
-        if recent_msgs:
-            first_kept_message_id = str(recent_msgs[0].get("id") or "").strip() or first_kept_message_id
-
-    # Enforce context max tokens after summary is set.
-    summary_tokens = estimate_tokens(summary) if summary else 0
-    max_tokens = max(1000, int(context_max_tokens or 0))
-    remain_for_recent = max(300, max_tokens - summary_tokens)
-    recent_msgs = _take_recent_messages_by_tokens(recent_msgs, token_budget=remain_for_recent)
-
-    model_messages = [_message_to_model_message(msg) for msg in recent_msgs]
-    tokens_after = summary_tokens + sum(_message_token_cost(x) for x in recent_msgs)
-
-    return {
-        "summary": summary,
-        "recent_messages": recent_msgs,
-        "model_messages": model_messages,
-        "compacted": compacted,
-        "first_kept_message_id": first_kept_message_id,
-        "source_message_ids": source_message_ids,
-        "tokens_before": older_tokens,
-        "tokens_after": tokens_after,
-    }
