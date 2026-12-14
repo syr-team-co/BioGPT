@@ -61,6 +61,31 @@ def test_write_scope_rejects_original_and_control_files(setup, path):
         studio.resolve_file(task, path, write=True)
 
 
+def test_picker_validates_parent_once_but_excludes_unsafe_entries(setup, tmp_path, monkeypatch):
+    from backend.services.files import studio_files as files
+    fs, root, _task = setup
+    outside = tmp_path / 'outside'
+    outside.write_text('private')
+    folder = root / 'outputs/T001'
+    (folder / 'linked').symlink_to(outside)
+    (folder / 'linked_dir').symlink_to(tmp_path, target_is_directory=True)
+    os.link(outside, folder / 'hardlink')
+    (folder / '.hidden').touch()
+    (root.parent / 'alias').symlink_to(root, target_is_directory=True)
+    assert 'alias' not in {row['name'] for row in fs.projects(fresh=True)}
+    checks = []
+
+    def checked(path, relative):
+        checks.append(relative)
+        return safe_path(path, relative)
+
+    monkeypatch.setattr(files, 'safe_path', checked)
+    rows = files.list_files(root, 'outputs/T001')
+    assert checks == ['outputs/T001']
+    assert [row['name'] for row in rows] == ['scripts', 'figure.pdf']
+    assert rows[0]['directory'] and rows[1]['bytes'] == (folder / 'figure.pdf').stat().st_size
+
+
 def test_symlink_and_hardlink_escape_rejected(setup, tmp_path):
     _, _, task = setup
     outside = tmp_path / 'outside'

@@ -15,6 +15,7 @@ function InputNode({ node, knownEntry, apiBaseUrl = '', projectPath, onOpenPath 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [entries, setEntries] = useState<Entry[]>([]);
+  const [visibleCount, setVisibleCount] = useState(100);
   const [truncated, setTruncated] = useState(false);
   const [isFile, setIsFile] = useState(knownEntry?.is_file);
   const request = useRef<AbortController>();
@@ -27,8 +28,9 @@ function InputNode({ node, knownEntry, apiBaseUrl = '', projectPath, onOpenPath 
     request.current?.abort();
     const controller = new AbortController(); request.current = controller;
     setOpen(true); setBusy(true); setError('');
+    setEntries([]); setVisibleCount(100); setTruncated(false);
     try {
-      const params = new URLSearchParams({project_path: projectPath, relative_path: node.path, entry: '1'});
+      const params = new URLSearchParams({project_path: projectPath, relative_path: node.path, entry: '1', compact: '1'});
       const response = await fetch(`${apiBaseUrl}/api/files/project-tree?${params}`, {signal: controller.signal});
       const payload = await response.json();
       if (controller.signal.aborted) return;
@@ -61,10 +63,14 @@ function InputNode({ node, knownEntry, apiBaseUrl = '', projectPath, onOpenPath 
       {error ? <div role="alert" style={{ color: '#b45309', padding: 5 }}>{error}
         <button type="button" onClick={event => { event.stopPropagation(); setOpen(false); }}>Close and retry</button></div> : virtual
         ? node.children.map(child => <InputNode key={child.path} node={child} {...{apiBaseUrl, projectPath, onOpenPath}} />)
-        : entries.map(entry => <InputNode key={entry.relative_path} knownEntry={entry}
+        : entries.slice(0, visibleCount).map(entry => <InputNode key={entry.relative_path} knownEntry={entry}
           node={{path: entry.relative_path, label: entry.name, declared: true, children: []}} {...{apiBaseUrl, projectPath, onOpenPath}} />)}
       {!virtual && !busy && !error && !entries.length && <div style={{ color: '#64748b', padding: 5 }}>Empty folder.</div>}
-      {truncated && <div style={{ color: '#b45309' }}>Showing the first 500 entries.</div>}
+      {visibleCount < entries.length && <button type="button" className="nodrag nopan"
+        onClick={event => { event.stopPropagation(); setVisibleCount(count => count + 100); }}>
+        Show more ({visibleCount} of {entries.length})
+      </button>}
+      {truncated && <div style={{ color: '#b45309' }}>The server returned only the first {entries.length} entries.</div>}
     </div>}
   </div>;
 }

@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+from sqlalchemy import event
 from test_mapcore_planning_adapters import live, store
 from test_mapcore_task_commands import create
 
@@ -31,6 +32,38 @@ def test_workspace_edit_uses_sql_and_detects_stale_edits(live):
     with pytest.raises(MapCoreConflict):
         update_project(bound, data)
     assert not (Path(root) / ".biolab/project_service/project.json").exists()
+
+
+def test_workspace_overview_keeps_visible_fields_without_reading_artifacts(live):
+    from test_mapcore_execution import confirm, claim, start
+
+    root, commands = live
+    bound = resolve(root)
+    create(commands, "pending", inputs=[])
+    runtime = bound.executions()
+    receipt = confirm(runtime, create(commands, "active", inputs=[]))
+    claim(runtime, receipt)
+    start(runtime, receipt)
+    full = workspace(bound)
+    statements = []
+
+    def count(_conn, _cursor, statement, params, *_args):
+        statements.append((statement, params))
+
+    event.listen(bound.store.engine, "before_cursor_execute", count)
+    try:
+        overview = workspace(bound, overview=True)
+    finally:
+        event.remove(bound.store.engine, "before_cursor_execute", count)
+    assert overview["project"] == full["project"]
+    assert overview["resources"] == full["resources"]
+    for area in ("needs_your_decision", "in_progress"):
+        assert len(overview[area]) == len(full[area]) == 1
+        card = overview[area][0]
+        assert {"task_id", "title", "status", "task_version"}.issubset(card)
+        assert not {"run_history", "outputs", "input_refs", "activity"}.intersection(card)
+        assert card == {k: full[area][0].get(k) for k in card}
+    assert not any("artifact" in params or "tool_calls" in sql for sql, params in statements)
 
 
 def test_upstream_hint_and_compact_history_do_not_change_map(live):
@@ -78,6 +111,52 @@ def test_upstream_hint_and_compact_history_do_not_change_map(live):
     assert task_updates(bound)[consumer]["candidates"][0]["execution_run_id"] == "r3"
     assert "large trace" not in str(project_flow(bound))
     assert bound.store.project("p1")["head_seq"] == head
+
+
+def test_canvas_read_count_does_not_scale_with_card_count(live):
+    root, commands = live
+    bound = resolve(root)
+    statements = []
+
+    def count(_conn, _cursor, statement, *_args):
+        if statement.lstrip().upper().startswith("SELECT"):
+            statements.append(statement)
+
+    def read():
+        statements.clear()
+        event.listen(bound.store.engine, "before_cursor_execute", count)
+        try:
+            nodes = project_flow(bound)["nodes"]
+        finally:
+            event.remove(bound.store.engine, "before_cursor_execute", count)
+        return {node["id"]: node["title"] for node in nodes}, len(statements)
+
+    expected = {}
+    for i in range(12):
+        title = f"Chart {i}"
+        expected[create(commands, f"new-{i}", title=title, inputs=[])["action_id"]] = title
+        if not i:
+            _, single = read()
+    content, multiple = read()
+    assert content == expected
+    assert multiple == single
+
+
+def test_batch_reads_only_requested_frozen_revisions(live):
+    from backend.services.mapcore.read_models import pinned_payloads
+
+    root, commands = live
+    bound = resolve(root)
+    for title in ("One", "Two"):
+        create(commands, title, title=title, inputs=[])
+    rows = bound.store.list_entities("p1", entity_type="task")["items"]
+    with bound.store.read_snapshot() as conn:
+        ref = rows[0]["payload"]["plan_ref"]
+        other = rows[1]["payload"]["plan_ref"]
+        missing = {**other, "revision": other["revision"] + 1}
+        plans = pinned_payloads(conn, "p1", "task_plan", [ref, ref, missing])
+        assert set(plans) == {(ref["entity_id"], ref["revision"])}
+        assert pinned_payloads(conn, "other", "task_plan", [ref]) == {}
 
 
 def test_canvas_activity_is_current_bounded_and_read_only(live):

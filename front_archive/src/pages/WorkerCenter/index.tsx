@@ -1,3 +1,4 @@
+import PageTour from '../../components/QuickTours/PageTour';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Card, Drawer, Empty, Form, Input, Popconfirm, Select, Space, Spin, Switch, Tabs, Tag, Tooltip, Typography, Upload, message } from 'antd';
 import {
@@ -955,8 +956,12 @@ const WorkerCenter: React.FC<WorkerCenterProps> = ({
   const [clawHubSkillTag, setClawHubSkillTag] = useState('latest');
   const [importingClawHubSkill, setImportingClawHubSkill] = useState(false);
 
+  const listRequest = useRef<AbortController>();
   const fetchSavedWorkers = useCallback(
     async (q: string) => {
+      listRequest.current?.abort();
+      const controller = new AbortController();
+      listRequest.current = controller;
       setLoading(true);
       try {
         const params = new URLSearchParams({
@@ -968,12 +973,12 @@ const WorkerCenter: React.FC<WorkerCenterProps> = ({
           params.set('q', trimmed);
         }
 
-        const payload = await fetchJsonPayload(`${API_BASE_URL}/api/worker/saved?${params.toString()}`);
-        setItems(normalizeSavedWorkerItems(payload?.data));
+        const payload = await fetchJsonPayload(`${API_BASE_URL}/api/worker/saved?${params.toString()}`, { signal: controller.signal });
+        if (!controller.signal.aborted) setItems(normalizeSavedWorkerItems(payload?.data));
       } catch (err: unknown) {
-        message.error(`Failed to load saved workers: ${getErrorMessage(err)}`);
+        if (!controller.signal.aborted) message.error(`Failed to load saved workers: ${getErrorMessage(err)}`);
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     },
     []
@@ -1001,6 +1006,7 @@ const WorkerCenter: React.FC<WorkerCenterProps> = ({
 
   useEffect(() => {
     fetchSavedWorkers('');
+    return () => listRequest.current?.abort();
   }, [fetchSavedWorkers]);
 
   const openCreateWorker = useCallback(() => {
@@ -2339,11 +2345,12 @@ Examples:
           </Typography.Title>
           {showOverview && <Typography.Text type="secondary">{title}</Typography.Text>}
         </div>
-        <Space>
+        <Space wrap>
+          {!showOverview && <PageTour id="manage" />}
           <Input.Search
             allowClear
             placeholder="Search by Specialist name/type/environment..."
-            style={{ width: 320 }}
+            style={{ width: 'min(320px, 75vw)' }}
             enterButton="Search"
             value={query}
             onChange={(e) => {

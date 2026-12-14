@@ -12,13 +12,15 @@ export const apisReal = {
   /**
    * /api/files GET
    */
-  getFileDirs:() => axios.get<FileSystemVO>('/api/files'),
+  getFileDirs: (path: string, signal: AbortSignal) =>
+    axios.get<FileSystemVO & {workDir: string}>('/api/files/children', { params: { path }, signal, timeout: 15000 }),
   /**
    * /api/files/preview GET
    */
-  getFilePreview: (name: string, path: string) =>
+  getFilePreview: (name: string, path: string, signal?: AbortSignal) =>
     axios.get<FilePreviewVO>(
-      `/api/files/preview?name=${encodeURIComponent(name)}&path=${encodeURIComponent(path)}`
+      `/api/files/preview?name=${encodeURIComponent(name)}&path=${encodeURIComponent(path)}`,
+      { signal },
     ),
 
   saveNotes: (path: string, notes: string) => axios.post('/api/files/save_notes', { path, notes }),

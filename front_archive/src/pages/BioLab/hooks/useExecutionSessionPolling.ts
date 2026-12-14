@@ -10,7 +10,7 @@ interface UseExecutionSessionPollingOptions {
   selectedAction?: ExecutionSessionAction | null;
   workerExecutionSessionsRef: MutableRefObject<Record<string, ExecutionSessionSummary | null>>;
   workerExecutionSessionDetailsRef: MutableRefObject<Record<string, ExecutionSessionDetails | null>>;
-  fetchWorkerExecutionSessionDetails: (workerLike: any) => Promise<any>;
+  fetchWorkerExecutionSessionDetails: (workerLike: any, actionId?: string) => Promise<any>;
 }
 
 export function useExecutionSessionPolling(options: UseExecutionSessionPollingOptions): void {
@@ -31,7 +31,7 @@ export function useExecutionSessionPolling(options: UseExecutionSessionPollingOp
       const details = current.workerExecutionSessionDetailsRef.current[scope];
       if (!force && !shouldRefreshExecutionDetails(current.selectedAction, summary, details)) return;
       inFlight = true;
-      try { await current.fetchWorkerExecutionSessionDetails(current.consoleWorkerRef); }
+      try { await current.fetchWorkerExecutionSessionDetails(current.consoleWorkerRef, current.selectedAction?.action_id); }
       catch { /* Keep the last snapshot; retry on the bounded timer. */ }
       finally { inFlight = false; }
     };

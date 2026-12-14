@@ -19,7 +19,6 @@ type RuntimeSourceParams = {
   workflowEventCursorRef: MutableRefObject<number>;
   scheduleRuntimeSync: (runId: number, opts?: { fetchArtifacts?: boolean; delayMs?: number }) => void;
   applyWorkflowEventDelta: (eventObj: any) => void;
-  loadFiles: () => void;
   fetchRunArtifacts: (runId: number, silent?: boolean) => Promise<boolean>;
   setRunArtifacts: (items: any[]) => void;
 };
@@ -36,7 +35,6 @@ export const useRuntimeSource = (params: RuntimeSourceParams) => {
     workflowEventCursorRef,
     scheduleRuntimeSync,
     applyWorkflowEventDelta,
-    loadFiles,
     setRunArtifacts,
   } = params;
 
@@ -45,14 +43,12 @@ export const useRuntimeSource = (params: RuntimeSourceParams) => {
   const workflowEventStreamAliveRef = useRef<boolean>(false);
   const scheduleRuntimeSyncRef = useRef(scheduleRuntimeSync);
   const applyWorkflowEventDeltaRef = useRef(applyWorkflowEventDelta);
-  const loadFilesRef = useRef(loadFiles);
   const [workflowEventStreamAlive, setWorkflowEventStreamAlive] = useState(false);
 
   useEffect(() => {
     scheduleRuntimeSyncRef.current = scheduleRuntimeSync;
     applyWorkflowEventDeltaRef.current = applyWorkflowEventDelta;
-    loadFilesRef.current = loadFiles;
-  }, [applyWorkflowEventDelta, loadFiles, scheduleRuntimeSync]);
+  }, [applyWorkflowEventDelta, scheduleRuntimeSync]);
 
   const setWorkflowAlive = useCallback((alive: boolean) => {
     if (workflowEventStreamAliveRef.current === alive) return;
@@ -146,10 +142,6 @@ export const useRuntimeSource = (params: RuntimeSourceParams) => {
               workflowEventCursorRef.current = evtId;
             }
             applyWorkflowEventDeltaRef.current(evt);
-            const eventType = String(evt?.event_type || '').toUpperCase();
-            if (eventType === 'NODE_SUCCEEDED') {
-              loadFilesRef.current();
-            }
             scheduleRuntimeSyncRef.current(runId, { fetchArtifacts: true, delayMs: 180 });
             return;
           }

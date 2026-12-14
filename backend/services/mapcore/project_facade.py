@@ -2,7 +2,7 @@
 
 from .events import Actor
 from .store import MapCoreConflict, fingerprint
-from .views import project_flow
+from .views import project_flow, task_summary
 
 
 def workspace_bundle(bound):
@@ -28,10 +28,52 @@ def workspace_bundle(bound):
     }
 
 
-def workspace(bound):
-    flow = project_flow(bound)
+def _landing_view(bound):
+    """The picker needs card text, not file lists, dependencies, traces or Run history."""
+    from sqlalchemy import select
+    from . import schema as db
+    from .query import public_data
+    from .read_models import CardSnapshot
+
+    tasks = bound.tasks()
+    with bound.store.read_snapshot() as conn:
+        project = tasks._live(conn)
+        canvas = bound.store._entity(conn, bound.project_id, "workspace_view", "canvas")
+        layout = (canvas or {}).get("payload", {})
+        rows = conn.execute(select(db.entities).where(
+            db.entities.c.project_id == bound.project_id,
+            db.entities.c.entity_type == "task",
+            db.entities.c.deleted.is_(False),
+        )).mappings()
+        by_id = {row["entity_id"]: row for row in rows}
+        cards = CardSnapshot.load(conn, bound.project_id, by_id, result_paths={})
+        nodes = []
+        for row in sorted(by_id.values(), key=lambda item: item["display_id"]):
+            _, action = tasks._view(conn, row, cards=cards)
+            fields = ["action_id", "version", "title", "specialist_instance_id", "worker_name", "error"]
+            if action["status"] == "awaiting_confirmation":
+                fields.extend(("instruction", "expected_outputs"))
+            nodes.append({
+                **{k: action[k] for k in fields if k in action},
+                "objective": action.get("objective"),
+                "action_status": action["status"],
+                "summary": task_summary(action),
+            })
+        return public_data({
+            "nodes": nodes,
+            "project_name": layout.get("project_name") or project["name"],
+            "map_revision": project["head_seq"],
+            "team_roster": layout.get("team_roster", []),
+        }), canvas
+
+
+def workspace(bound, *, overview=False):
+    if overview:
+        flow, row = _landing_view(bound)
+    else:
+        flow = project_flow(bound)
+        row = bound.store.get_entity(bound.project_id, "workspace_view", "canvas")
     goal = bound.goals().view()
-    row = bound.store.get_entity(bound.project_id, "workspace_view", "canvas")
     metadata = (row or {}).get("payload", {}).get("project_metadata", {})
     tasks = [
         {**n, "task_id": n["action_id"], "status": n["action_status"], "task_version": n["version"]}

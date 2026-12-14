@@ -36,9 +36,14 @@ export const TASK_LINK_COLORS = { input: '#2563eb', output: '#0d9488' } as const
 
 /** Ordinary links by default; navigation is exclusively a selected-card overlay. */
 export function taskDependencyEdges(edges: Edge[], selectedId: string | null): Edge[] {
+  const isPlain = (edge: Edge) => edge.type === 'smoothstep' && edge.animated === false
+    && !edge.zIndex && !edge.data?.direction && !edge.data?.focusedTaskId;
+  if (!selectedId && edges.every(isPlain)) return edges;
   return edges.map(edge => {
-    const { direction: _oldDirection, focusedTaskId: _oldFocus, ...data } = edge.data || {};
     const direction = taskLinkDirection(edge, selectedId);
+    // Preserve stable React Flow props on unrelated branches.
+    if (!direction && isPlain(edge)) return edge;
+    const { direction: _oldDirection, focusedTaskId: _oldFocus, ...data } = edge.data || {};
     if (!direction) return { ...edge, type: 'smoothstep', animated: false, zIndex: 0, data };
     return { ...edge, type: 'taskDependency', animated: false, zIndex: 5,
       data: { ...data, direction, focusedTaskId: selectedId },

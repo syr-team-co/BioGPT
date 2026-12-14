@@ -25,7 +25,7 @@ import ReactFlow, {
 import "reactflow/dist/style.css";
 import dagre from "@dagrejs/dagre";
 import { taskUpdateView } from '../TaskUpdateUtils';
-import { taskDisplaySources, type TaskSourceRef, type TaskSourceRun, type TaskGraphBaseline } from '../TaskLineageUtils';
+import { createTaskSourceResolver, type TaskSourceRef, type TaskSourceRun, type TaskGraphBaseline } from '../TaskLineageUtils';
 import { canRecycleExecutionAction, isTaskCanvasVisible, taskPauseLabel } from '../TaskLifecycleUtils';
 import { useTaskUpdate } from './TaskUpdatesProvider';
 import { TaskProposalReviewButton } from './TaskRunToolbar';
@@ -34,8 +34,8 @@ import { normalizeExecutionSessionAction } from '../BioLabRuntimeUtils';
 import TaskPhaseContent from './TaskPhaseContent';
 import TaskRunningIndicator from './TaskRunningIndicator';
 import TaskDependencyEdge from './TaskDependencyEdge';
-import { taskDependencyFocus, taskDependencyEdges } from '../TaskDependencyFocus';
-import { rememberTaskPositions, refreshTaskNodes } from '../TaskGraphInteraction';
+import { taskDependencyEdges } from '../TaskDependencyFocus';
+import { createTaskLayoutCache, layoutTaskGraph, rememberTaskPositions, refreshTaskNodes } from '../TaskGraphInteraction';
 import {
   Button,
   Dropdown,
@@ -256,7 +256,6 @@ export interface PlanGraphProps {
   collapsed: boolean;
   onToggleCollapse: () => void;
   renderPlanDetails: (node: any) => React.ReactNode;
-  renderNodeTags?: (node: any) => React.ReactNode;
   canvasMode?: boolean;
 }
 
@@ -433,7 +432,6 @@ interface GraphCtxValue {
   ) => void;
   onAddWorkerFromCenter?: () => void;
   renderPlanDetails: (node: any) => React.ReactNode;
-  renderNodeTags?: (node: any) => React.ReactNode;
 }
 
 const GraphCtx = React.createContext<GraphCtxValue>({} as GraphCtxValue);
@@ -496,7 +494,6 @@ const TaskFlowNode: React.FC<NodeProps> = ({ data, dragging }) => {
     onSkipNodeRecommendation,
     onAddWorkerFromCenter,
     renderPlanDetails,
-    renderNodeTags,
   } = ctx;
 
   const graphState = String(node.graph_state || "").trim().toLowerCase();
@@ -915,7 +912,6 @@ const TaskFlowNode: React.FC<NodeProps> = ({ data, dragging }) => {
             </div>
           ) : null}
 
-          {graphDensity !== "mini" && !isExecutionAction && !showsCompleted && renderNodeTags?.(node)}
 
           {graphDensity !== "mini" && !isExecutionAction && showsCompleted && cardOutcome ? (
             <div
@@ -1323,7 +1319,7 @@ const TaskFlowNode: React.FC<NodeProps> = ({ data, dragging }) => {
   );
 };
 
-const nodeTypes = { task: TaskFlowNode };
+const nodeTypes = { task: React.memo(TaskFlowNode) };
 const edgeTypes = { taskDependency: TaskDependencyEdge };
 
 // ── Inner component (needs ReactFlowProvider) ─────────────────────────────────
@@ -1362,7 +1358,6 @@ const PlanGraphInner: React.FC<PlanGraphProps> = ({
   collapsed,
   onToggleCollapse,
   renderPlanDetails,
-  renderNodeTags,
   canvasMode = false,
 }) => {
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -1394,10 +1389,8 @@ const PlanGraphInner: React.FC<PlanGraphProps> = ({
 
   // Preserve user-dragged positions so layout doesn't jump on re-render
   const userPosRef = useRef<Record<string, { x: number; y: number }>>({});
-  const prevNodeIdsRef = useRef<string>("");
   useEffect(() => {
     userPosRef.current = {};
-    prevNodeIdsRef.current = '';
   }, [projectPath]);
   const handleNodesChange = useCallback((changes: NodeChange[]) => {
     rememberTaskPositions(userPosRef.current, changes);
@@ -1405,6 +1398,10 @@ const PlanGraphInner: React.FC<PlanGraphProps> = ({
   }, [onNodesChange]);
 
   const normalizedRunState = (runState || "").toUpperCase();
+  const layoutFor = useMemo(() => createTaskLayoutCache(), [projectPath]);
+  const displaySources = useMemo(() => createTaskSourceResolver(
+    Array.isArray(plan?.nodes) ? plan.nodes : [],
+  ), [plan?.nodes]);
   const graphPlanNodes = useMemo<PlanGraphNodeLike[]>(() => {
     const formalNodes = Array.isArray(plan?.nodes) ? plan!.nodes : [];
     const visibleFormalNodes = formalNodes.filter((node) =>
@@ -1432,15 +1429,15 @@ const PlanGraphInner: React.FC<PlanGraphProps> = ({
         && historySelection.currentExecutionRunId === node.execution_run_id ? historySelection.run : null;
       // Baseline edges are visual provenance only. Readiness above still uses
       // the current execution's real dependencies, even while viewing history.
-      return { ...node, dependencies: taskDisplaySources(node, formalNodes, selectedRun), graph_state: inferredGraphState };
+      return { ...node, dependencies: displaySources(node, selectedRun), graph_state: inferredGraphState };
     });
 
     return normalizedFormalNodes;
-  }, [plan?.nodes, nodeStatuses, historySelection]);
+  }, [plan?.nodes, nodeStatuses, historySelection, displaySources]);
 
-  const relationNode = graphPlanNodes.find(node => node.id === relationNodeId);
-  const focusedId = relationNode?.id || null;
-  const relations = useMemo(() => taskDependencyFocus(rfEdges, focusedId), [rfEdges, focusedId]);
+  const nodeIds = useMemo(() => graphPlanNodes.map(node => node.id), [graphPlanNodes]);
+  const focusedId = useMemo(() => relationNodeId && nodeIds.includes(relationNodeId)
+    ? relationNodeId : null, [nodeIds, relationNodeId]);
   // Selection is presentation only: no layout rebuild, task write, or network request.
   const displayEdges = useMemo(() => taskDependencyEdges(rfEdges, focusedId), [rfEdges, focusedId]);
 
@@ -1485,50 +1482,17 @@ const PlanGraphInner: React.FC<PlanGraphProps> = ({
     return "#1890ff";
   })();
 
-  const rosterSignature = useMemo(
-    () =>
-      JSON.stringify(
-        ((plan as any)?.team_roster || []).map((item: any) => ({
-          roster_entry_id: item?.roster_entry_id || "",
-          specialist_instance_id: item?.specialist_instance_id || "",
-          worker_id: item?.worker_id || 0,
-          worker_name: item?.worker_name || "",
-          worker_type: item?.worker_type || "",
-        })),
-      ),
-    [(plan as any)?.team_roster],
-  );
-
-  const nodeBindingSignature = useMemo(
-    () =>
-      JSON.stringify(
-        (plan?.nodes || []).map((node: any) => ({
-          id: node?.id || "",
-          selected_roster_entry_id: node?.selected_roster_entry_id || "",
-          specialist_instance_id: node?.specialist_instance_id || "",
-          selected_specialist_instance_id: node?.selected_specialist_instance_id || "",
-          selected_worker_id: node?.selected_worker_id || 0,
-          selected_worker_name: node?.selected_worker_name || "",
-          worker_type: node?.worker_type || "",
-        })),
-      ),
-    [plan?.nodes],
-  );
-
-  // Rebuild React Flow graph when plan or roster changes. ReactFlow caches node data;
-  // without including team_roster/options here, task-card worker selects can keep
-  // showing only the old project placeholder after WorkerCenter imports.
+  const nodeIdsKey = useMemo(() => JSON.stringify(nodeIds), [nodeIds]);
+  // Include roster changes for the worker selector, but keep them out of layout.
   useEffect(() => {
     if (!graphPlanNodes.length) {
       setRfNodes([]);
       setRfEdges([]);
-      prevNodeIdsRef.current = "";
       return;
     }
     const planNodes = graphPlanNodes;
-    const newIdsKey = planNodes.map((n) => n.id).join(",");
 
-    // Edges represent current input sources, never historical provenance.
+    // Only resolved dependencies between visible cards can produce an edge.
     const nodeById = new Map<string, PlanGraphNodeLike>(
       planNodes.map((node): [string, PlanGraphNodeLike] => [node.id, node]),
     );
@@ -1568,25 +1532,30 @@ const PlanGraphInner: React.FC<PlanGraphProps> = ({
     const isWholeNewPlan = !planNodes.some((n) => userPosRef.current[n.id]);
     if (isWholeNewPlan) userPosRef.current = {};
 
-    const dagrePos = buildDagreLayout(planNodes, edges, graphDensity);
+    const layout = layoutFor(nodeIds, edges, graphDensity,
+      () => layoutTaskGraph(nodeIds, edges, NODE_W, NODE_H[graphDensity],
+        () => buildDagreLayout(planNodes, edges, graphDensity)));
     const nodes: Node[] = planNodes.map((n) => ({
       id: n.id,
       type: "task",
-      position: userPosRef.current[n.id] ?? dagrePos[n.id] ?? { x: 0, y: 0 },
+      position: userPosRef.current[n.id] ?? layout[n.id] ?? { x: 0, y: 0 },
       data: { node: n, workerOptions: getNodeWorkerOptions(n) },
       draggable: true,
     }));
 
     setRfNodes(previous => refreshTaskNodes(previous, nodes, userPosRef.current));
-    setRfEdges(edges);
+    setRfEdges(previous => previous.length === edges.length && edges.every((edge, index) => {
+      const old = previous[index];
+      return old.source === edge.source && old.target === edge.target && old.ariaLabel === edge.ariaLabel
+        && old.data?.planningEdge === edge.data.planningEdge && old.data?.remediationEdge === edge.data.remediationEdge;
+    }) ? previous : edges);
+  }, [graphPlanNodes, nodeIds, graphDensity, layoutFor, getNodeWorkerOptions, setRfEdges, setRfNodes]);
 
-    // Fit view when node set changes
-    if (newIdsKey !== prevNodeIdsRef.current) {
-      prevNodeIdsRef.current = newIdsKey;
-      setTimeout(() => fitView({ padding: 0.12, duration: 350 }), 60);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [graphPlanNodes, graphDensity, rosterSignature, nodeBindingSignature, getNodeWorkerOptions]);
+  useEffect(() => {
+    if (!nodeCount) return;
+    const timer = window.setTimeout(() => fitView({ padding: 0.12, duration: 350 }), 60);
+    return () => window.clearTimeout(timer);
+  }, [projectPath, nodeIdsKey, nodeCount, fitView]);
 
   const onNodeDragStop = useCallback((_: any, node: Node) => {
     userPosRef.current[node.id] = node.position;
@@ -1642,7 +1611,6 @@ const PlanGraphInner: React.FC<PlanGraphProps> = ({
       onSkipNodeRecommendation,
       onAddWorkerFromCenter,
       renderPlanDetails,
-      renderNodeTags,
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }),
     [
@@ -1676,7 +1644,6 @@ const PlanGraphInner: React.FC<PlanGraphProps> = ({
       onSkipNodeRecommendation,
       onAddWorkerFromCenter,
       renderPlanDetails,
-      renderNodeTags,
     ],
   );
 
@@ -1903,7 +1870,7 @@ const PlanGraphInner: React.FC<PlanGraphProps> = ({
 // ── Export (wrapped in provider) ──────────────────────────────────────────────
 
 const PlanGraph: React.FC<PlanGraphProps> = (props) => (
-  <ReactFlowProvider>
+  <ReactFlowProvider key={props.projectPath}>
     <PlanGraphInner {...props} />
   </ReactFlowProvider>
 );

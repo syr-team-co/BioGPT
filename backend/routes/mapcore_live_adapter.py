@@ -138,15 +138,19 @@ def actions(bound, data, operation):
         if not (sid or roster or specialist or worker_id):
             raise ValueError("A Specialist or Execution Session identity is required")
         with bound.store.read_snapshot() as conn:
-            rows = conn.execute(
-                select(db.entities)
-                .where(
-                    db.entities.c.project_id == bound.project_id,
-                    db.entities.c.entity_type == "execution_session",
-                    db.entities.c.deleted.is_(False),
-                )
-                .order_by(db.entities.c.updated_at.desc())
-            ).mappings()
+            e = db.entities.c
+            query = select(db.entities).where(
+                e.project_id == bound.project_id, e.entity_type == "execution_session", e.deleted.is_(False),
+            )
+            if data.get("view") == "selected" and aid:
+                # The same Specialist may own multiple sessions. Resolve the
+                # requested card first, still enforcing all identity checks below.
+                task = db.entities.alias("selected_task").c
+                query = query.where(e.entity_id == select(task.payload["execution_session_id"].as_string()).where(
+                    task.project_id == bound.project_id, task.entity_type == "task",
+                    task.entity_id == aid, task.deleted.is_(False),
+                ).scalar_subquery())
+            rows = conn.execute(query.order_by(e.updated_at.desc())).mappings()
             found = None
             for row in rows:
                 value = {**row["payload"], **row["payload"].get("metadata", {})}
@@ -175,7 +179,9 @@ def actions(bound, data, operation):
                 )
             },
             "authority": "mapcore",
-            "execution_session": bound.tasks().session_view(sid, selected_action_id=aid or None),
+            "execution_session": bound.tasks().session_view(
+                sid, selected_action_id=aid or None, selected_only=data.get("view") == "selected"
+            ),
         }
     state, action = bound.tasks().current(aid)
     if data.get("execution_session_id") != state["session_id"]:
@@ -458,7 +464,7 @@ def install(app):
                 from backend.services.mapcore.project_facade import workspace, update_project
 
                 if name == "project_workspace_endpoint":
-                    result = workspace(bound)
+                    result = workspace(bound, overview=request.args.get("view") == "overview")
                 elif name == "current_project_endpoint":
                     result = (
                         update_project(bound, data)

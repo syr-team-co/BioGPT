@@ -54,21 +54,54 @@ function baselineSources(node: TaskSourceNode): string[] {
   return first ? inputSources(first) : [];
 }
 
-/** Fixed v1 baseline + this version's inputs. Display only, never scheduling. */
-export function taskDisplaySources(node: TaskSourceNode, allNodes: TaskSourceNode[], selectedRun?: TaskSourceRun | null): string[] {
+/** One index per plan, never shared across projects. For display only. */
+export function createTaskSourceResolver(allNodes: TaskSourceNode[]) {
   const byId = new Map(allNodes.map((item) => [item.id, item]));
+  const roots = new Map<string, string>();
   const canonicalId = (id: string) => {
+    if (roots.has(id)) return roots.get(id)!;
+    if (!byId.get(id)?.merged_into_action_id) return id;
     const seen = new Set<string>();
-    while (byId.get(id)?.merged_into_action_id && !seen.has(id)) {
+    while (byId.get(id)?.merged_into_action_id) {
+      if (roots.has(id)) {
+        id = roots.get(id)!;
+        break;
+      }
+      if (seen.has(id)) {
+        // A corrupt cycle has no single root. Retain the old first-repeat
+        // behavior for each entry point instead of merging unrelated cards.
+        let inCycle = false;
+        for (const member of seen) {
+          if (member === id) inCycle = true;
+          roots.set(member, inCycle ? member : id);
+        }
+        return id;
+      }
       seen.add(id);
       id = byId.get(id)!.merged_into_action_id!;
     }
+    for (const member of seen) roots.set(member, id);
     return id;
   };
-  const members = [node, ...allNodes.filter((item) => item.id !== node.id && canonicalId(item.id) === node.id)];
-  const canonicalSources = (ids: string[]) => [...new Set(ids.filter(Boolean).map(canonicalId))].filter((id) => id !== node.id);
-  return canonicalSources(members.flatMap((item) => [
-    ...baselineSources(item),
-    ...inputSources(item.id === node.id && selectedRun ? selectedRun : item),
-  ]));
+  const merged = new Map<string, TaskSourceNode[]>();
+  for (const item of allNodes) {
+    const root = canonicalId(item.id);
+    if (root === item.id) continue;
+    if (!merged.has(root)) merged.set(root, []);
+    merged.get(root)!.push(item);
+  }
+  return (node: TaskSourceNode, selectedRun?: TaskSourceRun | null): string[] => {
+    const sources = new Set<string>();
+    const add = (ids: string[]) => {
+      for (const id of ids) if (id) sources.add(canonicalId(id));
+    };
+    add(baselineSources(node));
+    add(inputSources(selectedRun || node));
+    for (const member of merged.get(node.id) || []) {
+      add(baselineSources(member));
+      add(inputSources(member));
+    }
+    sources.delete(node.id);
+    return Array.from(sources);
+  };
 }

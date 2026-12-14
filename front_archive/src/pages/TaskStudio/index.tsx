@@ -1,12 +1,20 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Empty, Input, Modal, Select, Spin, Tag, Tooltip, message } from 'antd';
 import { ArrowLeftOutlined, DownloadOutlined, FolderOpenOutlined, PlusOutlined, ReloadOutlined, SendOutlined, StopOutlined, UndoOutlined } from '@ant-design/icons';
+import PageTour from '../../components/QuickTours/PageTour';
+import ProjectPicker, { type ProjectOption } from '../../components/ProjectPicker';
 import './index.scss';
 
 const BASE = (process.env.REACT_APP_API_BASE_URL || '').replace(/\/$/, '');
 const API = `${BASE}/api/studio`;
-async function request(path: string, body?: object, method?: string) {
-  const response = await fetch(API + path, body === undefined && !method ? undefined : {
+function newRequest() {
+  const controller = new AbortController();
+  return { signal: controller.signal, abort: () => controller.abort() };
+}
+
+async function request(path: string, body?: object, method?: string, signal?: AbortSignal) {
+  const response = await fetch(API + path, body === undefined && !method ? { signal } : {
+    signal,
     method: method || 'POST', headers: { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -45,12 +53,12 @@ function Figure({ taskId, path, label, revision, onRegion }: {
   const start = useRef<{ x: number; y: number } | null>(null);
   useEffect(() => { setPage(1); setRegion(null); }, [path, taskId]);
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
     setBusy(true); setError(''); setPreview(null);
-    request(`/tasks/${taskId}/preview`, { path, page }).then(value => {
-      if (!cancelled) setPreview(value);
-    }).catch(error => { if (!cancelled) setError(error.message); }).finally(() => { if (!cancelled) setBusy(false); });
-    return () => { cancelled = true; };
+    request(`/tasks/${taskId}/preview`, { path, page }, undefined, controller.signal).then(value => {
+      if (!controller.signal.aborted) setPreview(value);
+    }).catch(error => { if (!controller.signal.aborted) setError(error.message); }).finally(() => { if (!controller.signal.aborted) setBusy(false); });
+    return () => controller.abort();
   }, [taskId, path, page, revision]);
   const point = (event: React.PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -91,7 +99,7 @@ function Figure({ taskId, path, label, revision, onRegion }: {
 }
 
 export default function TaskStudio() {
-  const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
+  const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [projectId, setProjectId] = useState(() => saved('project'));
   const [tasks, setTasks] = useState<Task[]>([]);
   const [taskId, setTaskId] = useState('');
@@ -119,40 +127,62 @@ export default function TaskStudio() {
   const context = useRef({ projectId, taskId });
   context.current = { projectId, taskId };
 
-  useEffect(() => { request('/projects').then(setProjects).catch(errorMessage); }, []);
-  const loadTasks = useCallback(async (id: string) => {
-    const data = await request(`/projects/${id}/tasks`);
-    if (context.current.projectId === id) setTasks(data);
+  const [refreshTask, reloadTask] = React.useReducer(n => n + 1, 0);
+  const [refreshPicker, reloadPicker] = React.useReducer(n => n + 1, 0);
+  useEffect(() => {
+    const { signal, abort } = newRequest();
+    request('/projects', undefined, undefined, signal).then(rows => {
+      if (!signal.aborted) setProjects(rows.map(({ name, id, collection }) => ({ label: name, value: id, collection })));
+    }).catch(e => { if (!signal.aborted) errorMessage(e); });
+    return abort;
+  }, []);
+  const loadTasks = useCallback(async (id: string, signal?: AbortSignal) => {
+    const data = await request('/projects/' + id + '/tasks', undefined, undefined, signal);
+    if (!signal?.aborted && context.current.projectId === id) setTasks(data);
   }, []);
   useEffect(() => {
-    setTaskId(saved(`task_${projectId}`)); setTask(null); setTasks([]); setInput(''); setAnnotation(null); setEnvironments([]); setInstance('');
+    setTaskId(saved('task_' + projectId)); setTask(null); setTasks([]); setInput(''); setAnnotation(null); setEnvironments([]); setInstance('');
     remember('project', projectId);
-    if (projectId) {
-      loadTasks(projectId).catch(errorMessage);
-      request(`/projects/${projectId}/environments`).then(data => {
-        if (context.current.projectId === projectId) setEnvironments(data);
-      }).catch(errorMessage);
-    }
+    const { signal, abort } = newRequest();
+    if (projectId) loadTasks(projectId, signal).catch(e => { if (!signal.aborted) errorMessage(e); });
+    return abort;
   }, [projectId, loadTasks]);
-  const selectTask = (id: string) => { remember(`task_${projectId}`, id); setTaskId(id); };
+  const selectTask = (id: string) => { remember('task_' + projectId, id); setTaskId(id); };
   useEffect(() => {
     setTask(null); setInput(''); setAnnotation(null); setSelectedOutput(''); setPollError(''); followBottom.current = true;
+  }, [taskId]);
+  useEffect(() => {
     if (!taskId) return;
-    let cancelled = false;
+    const { signal, abort } = newRequest();
     let timer: ReturnType<typeof setTimeout>;
+    let pending = false;
     const poll = async () => {
+      clearTimeout(timer);
+      if (pending || document.hidden || signal.aborted) return;
+      pending = true;
       try {
-        const data = await request(`/tasks/${taskId}?compact=1`);
-        if (!cancelled) {
+        const data = await request('/tasks/' + taskId + '?compact=1', undefined, undefined, signal);
+        if (!signal.aborted && context.current.taskId === taskId) {
           setTask(data); setPollError('');
           setTasks(rows => rows.map(row => row.id === data.id ? { ...row, status: data.status } : row));
+          if (active(data)) timer = setTimeout(poll, 2000);
         }
-      } catch (error) { if (!cancelled) setPollError((error as Error).message); }
-      if (!cancelled) timer = setTimeout(poll, 2000);
+      } catch (error) {
+        if (!signal.aborted) {
+          setPollError((error as Error).message);
+          timer = setTimeout(poll, 10000);
+        }
+      } finally { pending = false; }
     };
-    poll();
-    return () => { cancelled = true; clearTimeout(timer); };
-  }, [taskId]);
+    void poll();
+    document.addEventListener('visibilitychange', poll);
+    window.addEventListener('focus', poll);
+    return () => {
+      abort(); clearTimeout(timer);
+      document.removeEventListener('visibilitychange', poll);
+      window.removeEventListener('focus', poll);
+    };
+  }, [taskId, refreshTask]);
   useEffect(() => {
     if (followBottom.current && chat.current) chat.current.scrollTop = chat.current.scrollHeight;
   }, [task?.messages.length, task?.activity]);
@@ -160,19 +190,29 @@ export default function TaskStudio() {
     // Polling omits older tool output; the history dialog loads the complete record once.
     setFullTask(null);
     if (!history || !taskId) return;
-    let cancelled = false;
-    request(`/tasks/${taskId}`).then(data => { if (!cancelled) setFullTask(data); }).catch(errorMessage);
-    return () => { cancelled = true; };
+    const { signal, abort } = newRequest();
+    request('/tasks/' + taskId, undefined, undefined, signal).then(data => {
+      if (!signal.aborted) setFullTask(data);
+    }).catch(e => { if (!signal.aborted) errorMessage(e); });
+    return abort;
   }, [history, taskId]);
   useEffect(() => {
     if (!picker || !projectId) return;
-    let cancelled = false;
-    setLoading(true);
-    request(`/projects/${projectId}/files?path=${encodeURIComponent(directory)}`).then(data => {
-      if (!cancelled) setEntries(data);
-    }).catch(errorMessage).finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
-  }, [projectId, directory, picker]);
+    const { signal, abort } = newRequest();
+    request('/projects/' + projectId + '/environments', undefined, undefined, signal).then(data => {
+      if (!signal.aborted) setEnvironments(data);
+    }).catch(e => { if (!signal.aborted) errorMessage(e); });
+    return abort;
+  }, [projectId, picker]);
+  useEffect(() => {
+    if (!picker || !projectId) return;
+    const { signal, abort } = newRequest();
+    setLoading(true); setEntries([]); setSource('');
+    request('/projects/' + projectId + '/files?path=' + encodeURIComponent(directory), undefined, undefined, signal).then(data => {
+      if (!signal.aborted) setEntries(data);
+    }).catch(e => { if (!signal.aborted) errorMessage(e); }).finally(() => { if (!signal.aborted) setLoading(false); });
+    return abort;
+  }, [projectId, directory, picker, refreshPicker]);
   const create = async () => {
     setLoading(true);
     try {
@@ -186,7 +226,7 @@ export default function TaskStudio() {
     setSending(true); followBottom.current = true;
     try {
       await request(`/tasks/${id}/messages`, { message: text, annotation });
-      if (context.current.taskId === id) { setInput(''); setAnnotation(null); setTask(await request(`/tasks/${id}?compact=1`)); }
+      if (context.current.taskId === id) { setInput(''); setAnnotation(null); reloadTask(); }
     } catch (error) { errorMessage(error); } finally { setSending(false); }
   };
   const stop = async () => {
@@ -194,6 +234,7 @@ export default function TaskStudio() {
     const id = task.id;
     setTask({ ...task, status: 'stopping' });
     try { await request(`/tasks/${id}/stop`, {}); } catch (error) { errorMessage(error); }
+    finally { if (context.current.taskId === id) reloadTask(); }
   };
   const restore = (turn: Turn) => Modal.confirm({ title: 'Restore Studio files?', content: 'Restore this edit task to before the selected turn. Current Studio files are backed up first. Original Workspace results never change.',
     okText: 'Restore', onOk: async () => {
@@ -201,7 +242,7 @@ export default function TaskStudio() {
       const id = task.id;
       try {
         await request(`/tasks/${id}/restore`, { turn_id: turn.id });
-        if (context.current.taskId === id) setTask(await request(`/tasks/${id}?compact=1`));
+        if (context.current.taskId === id) reloadTask();
       } catch (error) { errorMessage(error); }
     } });
   const removeTask = () => Modal.confirm({ title: 'Delete this edit task?',
@@ -222,9 +263,7 @@ export default function TaskStudio() {
     try {
       const receipt = await request(`/tasks/${id}/environment/save`, { mode: saveMode, confirmed: saveMode === 'overwrite', expected_source_id: task.source_image_id });
       message.success(`Environment saved: ${receipt.image}`);
-      if (context.current.taskId === id) setTask(await request(`/tasks/${id}?compact=1`));
-      const options = await request(`/projects/${projectId}/environments`);
-      if (context.current.projectId === projectId) setEnvironments(options);
+      if (context.current.taskId === id) reloadTask();
     } catch (error) { errorMessage(error); } finally { setSavingEnvironment(false); }
   };
   const outputs = (task?.files || []).filter(f => f.path.startsWith('outputs/')).sort((a, b) => b.mtime_ns - a.mtime_ns);
@@ -234,8 +273,9 @@ export default function TaskStudio() {
 
   return <main className="task-studio">
     <header className="studio-header"><div><h2>Task Studio</h2><span>Fine-tune figures. Keep research results unchanged.</span></div>
-      <Select aria-label="Project" showSearch optionFilterProp="label" placeholder="Select a project" value={projectId || undefined} onChange={setProjectId} options={projects.map(p => ({ label: p.name, value: p.id }))} />
+      <ProjectPicker placeholder="Select a project" value={projectId || undefined} onChange={setProjectId} options={projects} />
       <Tag color="green">Workspace: read-only</Tag>
+      <PageTour id="compare" />
     </header>
     <div className="studio-layout">
       <aside className="studio-sidebar">
@@ -292,7 +332,7 @@ export default function TaskStudio() {
     </div>
     <Modal title="Choose an original project figure" open={picker} onCancel={() => setPicker(false)} onOk={create} okText="Open in Studio" okButtonProps={{ disabled: !source, loading }} width={740}>
       <Alert type="info" message="The original project stays read-only. All edits go into a new studio/Sxxx folder." />
-      <div className="studio-picker-path"><Button icon={<ArrowLeftOutlined />} disabled={!directory} onClick={() => setDirectory(directory.split('/').slice(0, -1).join('/'))} /><code>{directory || '/'}</code><Button icon={<ReloadOutlined />} onClick={() => setDirectory('')} /></div>
+      <div className="studio-picker-path"><Button icon={<ArrowLeftOutlined />} disabled={!directory} onClick={() => setDirectory(directory.split('/').slice(0, -1).join('/'))} /><code>{directory || '/'}</code><Button icon={<ReloadOutlined />} aria-label="Refresh current folder" onClick={reloadPicker} /></div>
       <div className="studio-picker-files">{loading ? <Spin /> : entries.filter(e => e.path !== 'studio').map(e => <button key={e.path} className={source === e.path ? 'selected' : ''} disabled={!e.directory && !/\.(pdf|png|jpe?g|tiff?)$/i.test(e.name)} onClick={() => {
         if (e.directory) setDirectory(e.path); else { setSource(e.path); setTitle(e.name.replace(/\.[^.]+$/, '')); }
       }}>{e.directory ? <FolderOpenOutlined /> : '▧'} {e.name}</button>)}</div>

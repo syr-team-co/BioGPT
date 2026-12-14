@@ -710,9 +710,9 @@ export const normalizeExecutionSessionSummary = (value: any): ExecutionSessionSu
     : (currentAction ? [currentAction] : []);
   const runtimeSlots = Array.isArray(value?.runtime_slots)
     ? value.runtime_slots
-      .filter((slot: any) => slot && typeof slot === 'object' && String(slot.slot_id || '').trim() && String(slot.action_id || '').trim())
+      .filter((slot: any) => slot && typeof slot === 'object' && String(slot.slot_id || slot.run_id || '').trim() && String(slot.action_id || '').trim())
       .map((slot: any) => ({
-        slot_id: String(slot.slot_id).trim(),
+        slot_id: String(slot.slot_id || slot.run_id).trim(),
         action_id: String(slot.action_id).trim(),
         execution_session_id: String(slot.execution_session_id || sessionId).trim(),
         specialist_instance_id: String(slot.specialist_instance_id || '').trim() || null,
@@ -736,13 +736,14 @@ export const normalizeExecutionSessionSummary = (value: any): ExecutionSessionSu
     ...(value.last_activity_at != null ? { last_activity_at: String(value.last_activity_at || '') } : {}),
     ...(String(value.last_error || '').trim() ? { last_error: String(value.last_error).trim() } : {}),
     ...(actions.length > 0 ? { actions } : {}),
+    ...(value.focused === true ? { focused: true } : {}),
     active_action_ids: Array.isArray(value?.active_action_ids)
       ? value.active_action_ids.map((item: any) => String(item || '').trim()).filter(Boolean)
       : actions
         .filter((action) => ['awaiting_confirmation', 'confirmed', 'queued_resources', 'queued', 'running', 'reviewing'].includes(String(action.status || '').trim().toLowerCase()))
         .map((action) => action.action_id),
     ...(selectedActionId ? { selected_action_id: selectedActionId } : {}),
-    ...(runtimeSlots.length > 0 ? { runtime_slots: runtimeSlots } : {}),
+    ...(Array.isArray(value.runtime_slots) ? { runtime_slots: runtimeSlots } : {}),
     runtime_slot_capacity: Math.max(1, Number(value?.runtime_slot_capacity || 2)),
     ...(currentAction ? { current_action: currentAction } : {}),
     steps_total: Number.isFinite(stepsTotal) ? stepsTotal : 0,
@@ -1111,7 +1112,7 @@ export const mergeExecutionSessionSnapshots = <T extends ExecutionSessionSummary
       : (incoming.status || previous.status),
     current_action: mergedAction,
     actions: mergedActions,
-    active_action_ids: mergedActions
+    active_action_ids: incoming.focused ? incoming.active_action_ids : mergedActions
       .filter((action) => ['awaiting_confirmation', 'confirmed', 'queued_resources', 'queued', 'running', 'reviewing'].includes(String(action.status || '').trim().toLowerCase()))
       .map((action) => action.action_id),
     selected_action_id: selectedActionId || undefined,

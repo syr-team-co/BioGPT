@@ -4,6 +4,7 @@ import os
 from flask import Blueprint, jsonify, request, send_file
 from werkzeug.exceptions import HTTPException
 
+from backend.services.files.project_collections import with_project_collections
 from backend.services.files.studio_files import studio_files, list_files, open_read
 from backend.services.aichat import studio_service
 
@@ -37,7 +38,8 @@ def unexpected(exc):
 
 @studio_bp.get("/projects")
 def projects():
-    return jsonify(studio_files.projects(fresh=request.args.get("refresh") == "1"))
+    rows = studio_files.projects(fresh=request.args.get("refresh") == "1")
+    return jsonify(with_project_collections(rows, studio_files.files_root))
 
 
 @studio_bp.get("/projects/<project_id>/files")

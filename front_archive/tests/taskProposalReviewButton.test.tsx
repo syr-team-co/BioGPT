@@ -104,7 +104,8 @@ const chatHook = readFileSync(require.resolve('../src/pages/BioLab/hooks/useWork
 const startVerification = readFileSync(require.resolve('../src/pages/BioLab/MapCoreActions.tsx'), 'utf8');
 assert.doesNotMatch(startVerification, /Modal|TaskPublicationSummary/, 'Start must not open a second approval dialog');
 assert.match(chatHook, /await verifyMapCoreStart\(apiBaseUrl, currentFolder, action\)/);
-assert.match(chatHook, /approval_hash: approvalHash/, 'One-click Start still sends the verified approval receipt');
+assert.match(chatHook, /approval_hash: verified\?\.approvalHash/, 'One-click Start still sends the verified approval receipt');
+assert.match(chatHook, /\.\.\.\(verified\?\.selection \|\| \{\}\)/, 'The confirmed profile must match its receipt');
 assert.match(chatHook, /task_plan_context: planningChat\?\.scopeKey === workerKey \? taskPlanningRequest\(planningChat\.context\) : undefined/,
   'Hiding the banner must preserve the scoped task/version binding in Chat requests');
 console.log('Direct proposal review button and graph command wiring tests passed');

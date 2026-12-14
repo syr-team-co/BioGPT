@@ -1,6 +1,20 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { taskDisplaySources, type TaskSourceNode } from '../src/pages/BioLab/TaskLineageUtils';
+import { createTaskSourceResolver, type TaskSourceNode, type TaskSourceRun } from '../src/pages/BioLab/TaskLineageUtils';
+
+const taskDisplaySources = (node: TaskSourceNode, all: TaskSourceNode[], run?: TaskSourceRun) =>
+  createTaskSourceResolver(all)(node, run);
+
+const chain = Array.from({ length: 5000 }, (_, i) => ({
+  id: String(i), merged_into_action_id: String(i + 1), dependencies: ['upstream'],
+}));
+const lookup = createTaskSourceResolver(chain);
+assert.deepEqual(lookup({ id: '5000', dependencies: ['first'] }), ['first', 'upstream']);
+assert.deepEqual(lookup({ id: 'consumer', dependencies: ['0', '1', '4999'] }), ['5000']);
+const cycle = createTaskSourceResolver([
+  {id: 'p', merged_into_action_id: 'x'}, {id: 'x', merged_into_action_id: 'y'}, {id: 'y', merged_into_action_id: 'x'},
+]);
+assert.deepEqual(cycle({id: 'z', dependencies: ['p', 'y', 'x']}), ['x', 'y']);
 
 const upstream: TaskSourceNode = { id: 'A' };
 const extra: TaskSourceNode = { id: 'B' };

@@ -9,10 +9,30 @@
   --fm-hover: #f4f8ff;
   --fm-selected: #eaf2ff;
 
+  > .ant-card-head > .ant-card-head-wrapper {
+    flex-wrap: wrap;
+    .ant-card-head-title { min-width: min(140px, 100%); }
+    .ant-card-extra { margin-inline-start: 0; }
+  }
+
   .ant-card {
     border-color: var(--fm-border);
     border-radius: 10px;
     box-shadow: 0 1px 3px rgba(16, 24, 40, 0.05);
+  }
+
+  @media (max-width: 700px) {
+    .file-content {
+      flex-direction: column;
+      overflow-y: auto;
+      > .react-resizable {
+        flex: 0 0 clamp(260px, 44dvh, 430px);
+        width: 100% !important;
+        min-height: 0;
+        .custom-handle-e { display: none; }
+      }
+      > .file-preview { flex: 1 0 420px; }
+    }
   }
 
   .custom-handle-e {
@@ -156,6 +176,8 @@
           align-items: center;
         }
 
+        .ant-tree-title { flex: 1; min-width: 0; }
+
         .ant-tree-iconEle {
           margin-right: 4px;
           font-size: 13px;
@@ -217,17 +239,16 @@
       }
 
       .file-tree-node__actions {
-        display: inline-flex;
         align-items: center;
         gap: 2px;
         flex-shrink: 0;
-        opacity: 0;
-        transition: opacity 0.16s ease;
+        display: none;
       }
 
+      @media (hover: none) { .file-tree-node__actions { display: inline-flex; } }
       .ant-tree-node-content-wrapper:hover .file-tree-node__actions,
       .ant-tree-node-content-wrapper.ant-tree-node-selected .file-tree-node__actions {
-        opacity: 1;
+        display: inline-flex;
       }
 
       .file-tree-action-btn {

@@ -21,13 +21,12 @@ import {
   Popconfirm,
   Switch,
 } from "antd";
-import React, { memo, useEffect, useMemo, useRef, useState } from "react";
-import { renderAsync } from "docx-preview";
-import { Document as DocxDocument, Packer, Paragraph, TextRun } from "docx";
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
-import { FilePreviewVO, NotebookOutputPreviewVO, NotebookPreviewVO } from "../../apis/type";
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { FilePreviewVO, NotebookOutputPreviewVO, NotebookPreviewVO } from "../../apis/type";
 import apis from "../../apis";
-import { renameKeys } from "../../utils/commonUtils";
+import { displayRoot, indexFileTree, isCollectionKey } from './fileTree';
+import { DirectoryCache } from './directoryCache';
+import PageTour from '../../components/QuickTours/PageTour';
 import './index.scss'
 import {
   FileTextOutlined,
@@ -53,18 +52,9 @@ import {
 } from "@ant-design/icons";
 import TreeTitleWithMenu from "./components/TreeTitleWithMenu";
 import TreeTitle from "./components/TreeTitle";
-import { useAppDispatch, useAppSelector } from "../../hooks/useReduxState";
-import { setIsPrevDelete } from "../../reducers/slices/commonSlice";
 import { createCreateNewFolderDTO, createDeleteFileFolderDTO } from "../../apis/creator";
 import { ResizableBox } from 'react-resizable';
 import 'react-resizable/css/styles.css';
-
-const KEY_MAP = {
-  name: 'title',
-  path: 'key',
-  isFile: 'isLeaf',
-  dirList: 'children'
-}
 
 const normalizeUiPath = (value: string): string => String(value || '').replace(/\\/g, '/');
 
@@ -73,33 +63,6 @@ const getPathBaseName = (value: string): string => {
   return normalized.split('/').filter(Boolean).pop() || normalized || 'unknown';
 };
 
-const shouldHideTreeNode = (value: TreeDataNode, showHidden: boolean = false): boolean => {
-  const title = String(value?.title || '').trim();
-  if (!title) return false;
-  const lower = title.toLowerCase();
-  if (showHidden) return false;
-  return title.startsWith('.') || lower === '__pycache__';
-};
-
-const normalizeTreeData = (data: TreeDataNode[], showHidden: boolean = false): TreeDataNode[] => {
-  return (data || [])
-    .map((item) => {
-      const children = Array.isArray(item.children) ? normalizeTreeData(item.children, showHidden) : undefined;
-      return {
-        ...item,
-        title: getPathBaseName(String(item.title || '')),
-        key: normalizeUiPath(String(item.key || '')),
-        children,
-      };
-    })
-    .filter((item) => !shouldHideTreeNode(item, showHidden))
-    .sort((a, b) => {
-      const aIsDir = !a.isLeaf;
-      const bIsDir = !b.isLeaf;
-      if (aIsDir !== bIsDir) return aIsDir ? -1 : 1;
-      return String(a.title || '').localeCompare(String(b.title || ''), undefined, { sensitivity: 'base' });
-    });
-};
 
 type DirectoryTreeProps = GetProps<typeof Tree.DirectoryTree>;
 type FileTreeNode = TreeDataNode & {
@@ -109,7 +72,6 @@ type FileTreeNode = TreeDataNode & {
   isLeaf?: boolean;
   children?: FileTreeNode[];
 };
-type GetFileDirsOptions = { showHidden?: boolean; preserveExpansion?: boolean };
 type BrowserUploadFile = File & { webkitRelativePath?: string };
 
 const { DirectoryTree } = Tree;
@@ -144,46 +106,17 @@ const shouldSkipDroppedFile = (file: BrowserUploadFile, showHidden: boolean): bo
   });
 };
 
-type DirProcessFunctions = {
-  refreshFileList: () => Promise<void> | void;
-  handleDropUpload: (files: File[], targetPath: string) => Promise<void> | void;
+function fileIcon(node: { isLeaf?: boolean; title?: unknown }) {
+  if (!node.isLeaf) return <FolderOpenOutlined style={{ color: 'orange' }} />;
+  const extension = String(node.title || '').split('.').pop()?.toLowerCase();
+  switch (extension) {
+    case 'png': case 'jpg': case 'jpeg': return <FileImageOutlined style={{ color: '#13c2c2' }} />;
+    case 'csv': case 'xlsx': case 'xls': return <FileExcelOutlined style={{ color: '#52c41a' }} />;
+    case 'pdf': return <FilePdfOutlined style={{ color: '#ff4d4f' }} />;
+    case 'ipynb': return <CodeOutlined style={{ color: '#f59e0b' }} />;
+    default: return <FileTextOutlined style={{ color: 'blue' }} />;
+  }
 }
-
-const generateTreeData = (data: FileTreeNode[], dirProcessFunctions: DirProcessFunctions): TreeDataNode[] => {
-  return data.map((item) => {
-    const nodeTitle = String(item.title || '');
-    if (item.children && !item.isLeaf) {
-      return {
-        ...item,
-        key: item.key,
-        fileName: nodeTitle,
-        icon: <FolderOpenOutlined style={{ color: "orange" }} />,
-        title: <TreeTitleWithMenu treeData={item} {...dirProcessFunctions} />,
-        children: generateTreeData(item.children, dirProcessFunctions),
-      };
-    }
-
-    let FileIcon = <FileTextOutlined style={{ color: 'blue' }} />;
-    const lowerFileName = nodeTitle.toLowerCase();
-    if (lowerFileName.endsWith('.png') || lowerFileName.endsWith('.jpg') || lowerFileName.endsWith('.jpeg')) {
-        FileIcon = <FileImageOutlined style={{ color: '#13c2c2' }} />;
-    } else if (lowerFileName.endsWith('.csv') || lowerFileName.endsWith('.xlsx') || lowerFileName.endsWith('.xls')) {
-        FileIcon = <FileExcelOutlined style={{ color: '#52c41a' }} />;
-    } else if (lowerFileName.endsWith('.pdf')) {
-        FileIcon = <FilePdfOutlined style={{ color: '#ff4d4f' }} />;
-    } else if (lowerFileName.endsWith('.ipynb')) {
-        FileIcon = <CodeOutlined style={{ color: '#f59e0b' }} />;
-    }
-
-    return {
-      ...item,
-      key: item.key,
-      fileName: nodeTitle,
-      icon: FileIcon,
-      title: <TreeTitle treeData={item} id={String(item.key)} {...dirProcessFunctions} />,
-    };
-  });
-};
 
 const renderNotebookInlineText = (value: string): React.ReactNode[] => {
   return String(value || '').split(/(`[^`]*`)/g).filter(Boolean).map((part, index) => {
@@ -395,19 +328,9 @@ const NotebookPreview = ({ notebook }: { notebook?: NotebookPreviewVO }) => {
 
 interface IFileProps {}
 const API_BASE_URL = (process.env.REACT_APP_API_BASE_URL || '').replace(/\/$/, '');
-const FILE_PAGE_TREE_CACHE_KEY = 'biolab_file_page_tree_cache_v1';
-
-const readCachedFilePageTree = (): { treeData: FileTreeNode[]; workDir: string } => {
-  if (typeof window === 'undefined') return { treeData: [], workDir: '' };
-  try {
-    const parsed = JSON.parse(window.localStorage.getItem(FILE_PAGE_TREE_CACHE_KEY) || '{}');
-    return {
-      treeData: Array.isArray(parsed?.treeData) ? parsed.treeData : [],
-      workDir: typeof parsed?.workDir === 'string' ? parsed.workDir : '',
-    };
-  } catch {
-    return { treeData: [], workDir: '' };
-  }
+const emptyPreview: FilePreviewVO = {
+  type: '', metaText: '', csvResult: { dataSource: [], columns: [] },
+  imgResult: '', txtResult: '', downloadUrl: '', figNotesMarkdown: '',
 };
 const buildBackendFileUrl = (tail: string): string => {
   const clean = (tail || '').replace(/\\/g, '/').replace(/^\/+/, '');
@@ -451,8 +374,7 @@ const DocxPreview: React.FC<DocxPreviewProps> = ({ url, fileName, onSave }) => {
   const [editMode, setEditMode] = useState(false);
 
   useEffect(() => {
-    let cancelled = false;
-
+    const controller = new AbortController();
     const renderDocx = async () => {
       const bodyEl = bodyRef.current;
       const styleEl = styleRef.current;
@@ -465,12 +387,14 @@ const DocxPreview: React.FC<DocxPreviewProps> = ({ url, fileName, onSave }) => {
       styleEl.innerHTML = "";
 
       try {
-        const response = await fetch(url);
+        const [response, { renderAsync }] = await Promise.all([
+          fetch(url, { signal: controller.signal }), import("docx-preview"),
+        ]);
         if (!response.ok) {
           throw new Error(`HTTP ${response.status}`);
         }
         const buffer = await response.arrayBuffer();
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         await renderAsync(buffer, bodyEl, styleEl, {
           className: "docx-preview",
           inWrapper: true,
@@ -484,19 +408,19 @@ const DocxPreview: React.FC<DocxPreviewProps> = ({ url, fileName, onSave }) => {
           useBase64URL: true,
         });
       } catch (err) {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           const msg = err instanceof Error ? err.message : String(err || "Unknown error");
           setError(`Failed to render DOCX preview: ${msg}`);
         }
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     };
 
     renderDocx();
 
     return () => {
-      cancelled = true;
+      controller.abort();
       if (bodyRef.current) bodyRef.current.innerHTML = "";
       if (styleRef.current) styleRef.current.innerHTML = "";
     };
@@ -524,6 +448,7 @@ const DocxPreview: React.FC<DocxPreviewProps> = ({ url, fileName, onSave }) => {
       if (!textLines.length) {
         throw new Error("No editable document text found.");
       }
+      const { Document: DocxDocument, Packer, Paragraph, TextRun } = await import("docx");
       const doc = new DocxDocument({
         sections: [
           {
@@ -654,7 +579,9 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({ url, fileName, onSave }) => {
     }
     setSaving(true);
     try {
-      const response = await fetch(url);
+      const [response, { PDFDocument, StandardFonts, rgb }] = await Promise.all([
+        fetch(url), import("pdf-lib"),
+      ]);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const sourceBytes = await response.arrayBuffer();
       const pdfDoc = await PDFDocument.load(sourceBytes);
@@ -769,127 +696,75 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({ url, fileName, onSave }) => {
 const FileManager: React.FC<IFileProps> = () => {
   const [isRootModalOpen, setIsRootModalOpen] = useState(false)
   const [rootFolderName, setRootFolderName] = useState('')
-  const cachedFileTree = readCachedFilePageTree();
-  
-  const [treeDataState, setTreeDataState] = useState<FileTreeNode[]>(cachedFileTree.treeData)
+  const [revision, setRevision] = useState(0);
+  const [folders] = useState(() => new DirectoryCache(
+    async (path, signal) => (await apis.getFileDirs(path, signal)).data,
+    () => setRevision(n => n + 1),
+  ));
+  const [filter, setFilter] = useState('');
+  const treeContainer = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(500);
   const [showHiddenTreeNodes, setShowHiddenTreeNodes] = useState(false);
-  // [闁哄倹婢橀·鍍?閻忕偞娲栫槐鎴︽儍閸曨喖螡闁?keys
   const [expandedKeys, setExpandedKeys] = useState<React.Key[]>([]);
-  const hasLoadedFileTreeRef = useRef(cachedFileTree.treeData.length > 0);
-
-  const [workDir, setWorkDir] = useState(cachedFileTree.workDir)
-  const [treeDataStateLoading, setTreeDataStateLoading] = useState(cachedFileTree.treeData.length === 0)
-  
-  const dispatch = useAppDispatch()
-  const isPrevDelete = useAppSelector(state => state.common.isPrevDelete)
-  const [previewDataLoading, setPreviewDataLoading] = useState(false)
-
-  // [濠㈣埖宀搁埀顒€銆?闁绘鍩栭埀顑胯兌椤撴悂鎮?
+  const [openCollections, setOpenCollections] = useState<string[]>([]);
+  const [closedMatches, setClosedMatches] = useState<string[]>([]);
+  const [selectedKeys, setSelectedKeys] = useState<React.Key[]>([]);
   const [checkedKeys, setCheckedKeys] = useState<React.Key[]>([]);
-  const [selectedFolderKeys, setSelectedFolderKeys] = useState<React.Key[]>([]); // 闂侇偄顦懙鎴炪亜閸︻厽鐣遍柣鏍煐閺嬪啯绂掔捄鎭掍粴
+  const workDir = folders.root;
+  const getFileDirs = useCallback((path = '') => folders.load(path, true), [folders]);
+  const [previewDataLoading, setPreviewDataLoading] = useState(false);
+  const previewRequest = useRef<AbortController>();
+  const tree = useMemo(() => folders.tree(showHiddenTreeNodes), [folders, revision, showHiddenTreeNodes]);
+  const { entries: filtered, collectionKeys } = useMemo(() => displayRoot(tree, filter), [tree, filter]);
+  // Searching opens matching collections without changing the user's unfiltered view.
+  const searching = Boolean(filter.trim());
+  const visibleExpandedKeys = useMemo(() => [
+    ...expandedKeys,
+    ...collectionKeys.filter(key => searching ? !closedMatches.includes(key) : openCollections.includes(key)),
+  ], [expandedKeys, collectionKeys, searching, closedMatches, openCollections]);
+  const byPath = useMemo(() => indexFileTree(tree), [tree]);
 
-  // [濠㈣埖宀搁埀顒€銆?濠㈣泛瀚幃濠冨緞瀹ュ鍋撴径瀣垫敱闁告瑦锚鐎?
-  const onCheck: DirectoryTreeProps['onCheck'] = (checkedKeys, info) => {
-    // 1. 鐎殿喖鎼崺妤冪尵鐠囪尙鈧攱娼浣稿簥闁挎稑鐗嗛々褔寮稿鍕紦鐎殿喒鍋撻柛?checkStrictly闁挎稑鐣県eckedKeys 閻忓繗椴稿Σ?Key 闁轰焦澹嗙划宥夋晬?
-    const checked = checkedKeys as React.Key[];
-    // 2. 闁靛棙鍔栭悧瀹犵疀閸愌勫弿濠㈣泛绉查埀顒佸灥瑜把勭┍濠靛棛鎽犻悗鐟拌嫰閸欏繘鏌呮径澶庡幀闁汇劌瀚俊顓㈡倷?(checked)闁挎稑濂旂粭澶屾啺娴ｅ憡鍊ゆ?halfCheckedKeys闁?
-    // 濞戞柨顑呮晶鐘绘儍閸曨垱锛栧Λ鐗埫﹢顏呯鎼淬垹惟闁告锕埀顒€顦卞▓鎴︽偉閹澘螡闁绘劘顫夐弬浣规交濞戞鍟?checkedKeys闁挎稑鑻閬嶆嚊?Antd 閻犲浂鍨伴崹鑺ョ▔閾忕懓鐓戦柤鍝勫€婚崑锝囨偖椤愩垹寮块梺顐㈩檧缁辨繃绂掓惔銈傚亾瀹€鈧鍥嚂閺冨牃鍋撴径澶庡幀濞存粌妫欐晶宥夊嫉婢跺﹦鎽嶉柤鍝勫€婚崑锝夊Υ?
-    setCheckedKeys(checked);
-    // 3. 閺夆晜鐟╅崳鐑芥儍閸曨垪鍋撻弰蹇曞竼闁哄嫷鍨拹鐔哥閸℃凹鍚€缂?婵炴垵顦鐑藉礆閹殿喗鐣遍柡鍌氭矗濞嗐垺寰?闁挎稑鐬奸弫銈嗙鎼粹剝鍊电紓渚囧幖瑜版煡鎳楅悾灞剧暠闂侇偅妲掔欢?
-    // 濠碘€冲€归悘澶嬫媴閻樿尙鐟栭柡鍫熺⊕婢规帡鏌岃箛鎾崇仼闂傚嫨鍊栧鍌炴晬鐏炶棄鐦堕柛姘煎亜瀹曟劙鏌呮径灞剧暠闁绘牞鍩栭弸鍐╃鐠烘亽浠氶柨娑樼墦閳ь剚鑹鹃悥鑸电▔瀹ュ浠橀悷鏇氱筏缁辨岸鏁嶇仦钘夎濞寸姰鍎扮换姘舵偩濞嗘帞绠归梺顔哄妼閸ㄥ海鎷嬮敍鍕毈闁?
-    // 濞达絽妫涚划椋庘偓鐢糕偓娑氱憹閻熸洑鐒︽俊鍝モ偓?set 闁?checkedKeys 闂佹彃琚埀?
-    const halfCheckedKeys = info.halfCheckedKeys || [];
-    const allInvolvedKeys = [...checked, ...halfCheckedKeys];
-    // 闁哄洤鐡ㄩ弻濠囨焻婢跺鍘柣銊ュ閺嬪啯绂掔捄鎭掍粴闁绘鍩栭埀顑跨筏缁辨瑩鎮介妸銈囪壘閺夊牆鎳庢慨顏堟焻閺勫繒甯嗛柨娑樺缁楀銇愰崡鐐存儥 UI 闁告洟绠栭埀顒€顧€缁?
-    const folderKeys = allInvolvedKeys.filter((key: React.Key) => {
-      const node = findNodeByKey(treeDataState, key);
-      return node && !node.isLeaf;
-    });
-    setSelectedFolderKeys(folderKeys);
+  const onCheck: DirectoryTreeProps['onCheck'] = keys => {
+    setCheckedKeys((Array.isArray(keys) ? keys : keys.checked).filter(key => byPath.has(String(key))));
   };
 
-  // [濠㈣埖宀搁埀顒€銆?闁哄被鍎叉竟姗€鎳為崒婊冧化
-  const findNodeByKey = (nodes: TreeDataNode[], key: React.Key): TreeDataNode | null => {
-    for (const node of nodes) {
-      if (node.key === key) return node;
-      if (node.children) {
-        const found = findNodeByKey(node.children, key);
-        if (found) return found;
-      }
-    }
-    return null;
-  };
-
-  // [濠㈣埖宀搁埀顒€銆?闁兼儳鍢茶ぐ鍥焻婢跺鍘銈呮贡濞堟垿宕ュ鍥嗙偤宕畝鍐唴鐎?
-  const getCheckedItemsInfo = () => {
-    const items: { name: string; path: string; isLeaf: boolean }[] = [];
-    checkedKeys.forEach((key) => {
-      const node = findNodeByKey(treeDataState, key);
-      if (node) {
-        items.push({
-          name: node.title as string,
-          path: node.key as string,
-          isLeaf: node.isLeaf || false
-        });
-      }
-    });
-    return items;
-  };
-
-  // [濠㈣埖宀搁埀顒€銆?闁归潧缍婇崳娲礆閻樼粯鐝?
   const handleBatchDelete = async () => {
-    const items = getCheckedItemsInfo();
-    if (items.length === 0) {
-      message.warning('Please select files or folders first.');
-      return;
-    }
-
-    try {
-      for (const item of items) {
-        await apis.deleteFileFolder(createDeleteFileFolderDTO(item.path, item.name));
+    // Only explicitly selected entries. A selected parent already includes its children.
+    const selected = new Set(checkedKeys.map(String));
+    const items = Array.from(selected).filter(key => {
+      if (!byPath.has(key)) return false;
+      for (let parent = folders.parent(key); parent; parent = folders.parent(parent)) {
+        if (selected.has(parent)) return false;
       }
-      message.success(`Deleted ${items.length} item(s).`);
+      return true;
+    });
+    const changed = new Set<string>();
+    try {
+      for (const path of items) {
+        await apis.deleteFileFolder(createDeleteFileFolderDTO(path, byPath.get(path)!.title));
+        changed.add(folders.parent(path));
+      }
+      message.success('Deleted ' + items.length + ' item(s).');
       setCheckedKeys([]);
-      setSelectedFolderKeys([]);
-      await getFileDirs();
-    } catch (error) {
+    } catch {
       message.error('Delete failed.');
+    } finally {
+      await Promise.all(Array.from(changed, getFileDirs));
     }
   };
 
-  // [濠㈣埖宀搁埀顒€銆?闁稿繈鍔戦埀?闁告瑦鐗楃粔鐑藉礂閵娾斁鍋?
   const handleSelectAll = () => {
-    if (checkedKeys.length === 0) {
-      // 闁稿繈鍔戦埀顒€顧€缁变即鎳㈠畡鏉跨悼闁圭鍋撻柡?key闁挎稑鐗嗙€垫﹢骞忛浣圭€ù鐘烘硾閵囨瑩宕仦鐐€ù鐘侯啇缁?
-      const allKeys = getAllKeys(treeDataState);
-      // 闁告娲滅€氼厽寰勯崟顓熷€為柨娑欎亢楠炲繘宕ｉ弽銊ヮ暡闁哄牆顦ぐ鍓р偓娑欏姌婵☆參鎮欓惂鍝ョ闁哄倸娲ｅ▎銏ゆ晬婢跺本鐣?key
-      const getAllLeafKeys = (data: TreeDataNode[]): React.Key[] => {
-        let keys: React.Key[] = [];
-        data.forEach(item => {
-          if (item.isLeaf) {
-            keys.push(item.key);
-          } else if (item.children) {
-            keys = keys.concat(getAllLeafKeys(item.children));
-          }
-        });
-        return keys;
-      };
-      const allLeafKeys = getAllLeafKeys(treeDataState);
-      setCheckedKeys([...allKeys, ...allLeafKeys]);
-    } else {
-      setCheckedKeys([]);
-    }
+    const visible: string[] = [];
+    const expanded = new Set(visibleExpandedKeys);
+    const visit = (rows: typeof tree) => rows.forEach(row => {
+      if (row.isLeaf) visible.push(row.key);
+      else if (expanded.has(row.key)) visit(row.children || []);
+    });
+    if (!checkedKeys.length) visit(filtered);
+    setCheckedKeys(visible);
   };
 
-  const [previewData, setPreviewData] = useState<FilePreviewVO>({
-    type: '',
-    metaText: '',
-    csvResult: { dataSource: [], columns: [] },
-    imgResult: '',
-    txtResult: '',
-    downloadUrl: '',
-    figNotesMarkdown: '',
-  })
+  const [previewData, setPreviewData] = useState<FilePreviewVO>(emptyPreview);
 
   const [isEditingNotes, setIsEditingNotes] = useState(false);
   const [editingNotes, setEditingNotes] = useState('');
@@ -900,108 +775,89 @@ const FileManager: React.FC<IFileProps> = () => {
   const [currentFilePath, setCurrentFilePath] = useState('');
   const currentFileBaseName = useMemo(() => getPathBaseName(currentFilePath), [currentFilePath]);
 
-  // [闁哄倹婢橀·鍍?闂侇偅甯掔紞濠囨嚔瀹勬澘绲块柟纰樺亾闁哄牆顦伴弸鍐╃鐠烘亽浠氶柣?Key闁挎稑鐬奸弫銈嗙鎼淬劎甯涢悹浣靛€曢惈宥咁嚕閳?
-  const getAllKeys = (data: TreeDataNode[]): React.Key[] => {
-    let keys: React.Key[] = [];
-    data.forEach(item => {
-      // 濠碘€冲€归悘澶愬嫉?children闁挎稑鐭侀鈺呭及鎼淬垺笑闁哄倸娲ｅ▎銏″緞閻у摜绀勯柟瀛樼墳閳ь剙鎳忛崹婊勭椤掑喚鍚囧☉鎾跺劋濡叉悂寮崶锔筋偨濠㈣泛婀卞▓鎴︽嚍閸屾粌浠柨?
-      if (item.children) {
-        keys.push(item.key);
-        keys = keys.concat(getAllKeys(item.children));
-      }
-    });
-    return keys;
-  };
+  useEffect(() => {
+    setExpandedKeys(prev => prev.filter(key => byPath.has(String(key))));
+    setCheckedKeys(prev => prev.filter(key => byPath.has(String(key))));
+    setSelectedKeys(prev => prev.filter(key => byPath.has(String(key))));
+  }, [byPath]);
 
-  async function getFileDirs(options?: GetFileDirsOptions) {
-    setTreeDataStateLoading(true)
-    const [res, resDir] = await Promise.all([
-      apis.getFileDirs(),
-      apis.getWorkDir(),
-    ])
-    const rawData = res?.data?.files || [];
-    const shouldShowHidden = options?.showHidden ?? showHiddenTreeNodes;
-    const treeData = normalizeTreeData(
-      rawData.map((file: unknown) => JSON.parse(JSON.stringify(renameKeys(file, KEY_MAP)))) as FileTreeNode[],
-      shouldShowHidden
-    ) as FileTreeNode[];
-    
-    setTreeDataState(treeData || [])
-    
-    const allKeys = getAllKeys(treeData || []);
-    const validExpandedKeySet = new Set(allKeys);
-    hasLoadedFileTreeRef.current = true;
-    setExpandedKeys((prevExpandedKeys) => {
-      // Large workspaces must not mount every nested file action on opening.
-      // Expand only the folders the user opens, retaining them after refresh.
-      return prevExpandedKeys.filter((key) => validExpandedKeySet.has(key));
-    });
-
-    const nextWorkDir = resDir?.data?.workDir || '';
-    setWorkDir(nextWorkDir)
-    try {
-      localStorage.setItem(FILE_PAGE_TREE_CACHE_KEY, JSON.stringify({ treeData: treeData || [], workDir: nextWorkDir, cachedAt: Date.now() }));
-    } catch {
-      // Best-effort UI cache only.
-    }
-    setTreeDataStateLoading(false)
-  }
-
-  // [闁哄倹婢橀·鍍?濠㈣泛瀚幃濠囨嚍閸屾粌浠悘鐐存礀缁?闁硅埖锚瑜?
-  const onExpand = (newExpandedKeys: React.Key[]) => {
-    setExpandedKeys(newExpandedKeys);
-  };
-
-  // [闁哄倹婢橀·鍍?濞戞挴鍋撻梺娆惧枟婵矂宕ｉ悩鍐差暡闁?
-  const handleCollapseAll = () => {
-    setExpandedKeys([]);
-  };
-
-  const handleShowHiddenChange = (checked: boolean) => {
-    setShowHiddenTreeNodes(checked);
-    getFileDirs({ showHidden: checked });
-  };
-
-  async function getFilePreview(name: string, path: string, isFile: boolean = true) {
-    setCurrentFilePath(path);
+  useEffect(() => {
+    if (!currentFilePath || byPath.has(currentFilePath)) return;
+    previewRequest.current?.abort();
+    setPreviewDataLoading(false);
+    setCurrentFilePath('');
+    setPreviewData(emptyPreview);
+    setEditingNotes('');
+    setEditingFigNotes('');
     setIsEditingNotes(false);
     setIsEditingFigNotes(false);
+  }, [byPath, currentFilePath]);
 
-    if (isPrevDelete) {
-      setPreviewData({
-        type: '',
-        metaText: '',
-        csvResult: { dataSource: [], columns: [] },
-        imgResult: '',
-        txtResult: '',
-        downloadUrl: '',
-        figNotesMarkdown: '',
-      })
-      dispatch(setIsPrevDelete(false))
-      return
+  // [闁哄倹婢橀·鍍?濠㈣泛瀚幃濠囨嚍閸屾粌浠悘鐐存礀缁?闁硅埖锚瑜?
+  const onExpand: DirectoryTreeProps['onExpand'] = (keys, { node, expanded }) => {
+    const path = String(node.key);
+    if (isCollectionKey(path)) {
+      if (searching) setClosedMatches(prev => expanded ? prev.filter(key => key !== path) : [...prev, path]);
+      else setOpenCollections(prev => expanded ? [...prev, path] : prev.filter(key => key !== path));
+      return;
     }
+    const physicalKeys = keys.filter(key => byPath.has(String(key)));
+    if (expanded) {
+      setExpandedKeys(physicalKeys);
+      void folders.load(path);
+    } else {
+      folders.cancel(path);
+      setExpandedKeys(physicalKeys.filter(key => !String(key).startsWith(path + '/')));
+    }
+  };
 
-    setPreviewDataLoading(true)
+  const handleCollapseAll = () => {
+    expandedKeys.forEach(key => folders.cancel(String(key)));
+    setExpandedKeys([]);
+    setOpenCollections([]);
+    setClosedMatches(collectionKeys);
+  };
 
+  const refreshContents = useCallback(async (path: string) => {
+    setExpandedKeys(keys => keys.includes(path) ? keys : [...keys, path]);
+    await getFileDirs(path);
+  }, [getFileDirs]);
+
+  async function getFilePreview(name: string, path: string) {
+    previewRequest.current?.abort();
+    const controller = new AbortController();
+    previewRequest.current = controller;
+    setCurrentFilePath(path);
+    setPreviewData(emptyPreview);
+    setIsEditingNotes(false);
+    setIsEditingFigNotes(false);
+    setEditingNotes('');
+    setEditingFigNotes('');
+    setPreviewDataLoading(true);
     try {
-      const res = await apis.getFilePreview(name, path) 
-      const data = res?.data;
-      setPreviewData(data)
-      setEditingNotes(data?.dataNotes || data?.metaText || ''); 
-      setEditingFigNotes(data?.figNotesMarkdown || '');
-
-    } catch (e) {
-      message.error('Failed to load preview.');
+      const res = await apis.getFilePreview(name, path, controller.signal);
+      if (controller.signal.aborted) return;
+      const data = res.data;
+      setPreviewData(data);
+      setEditingNotes(data.dataNotes || data.metaText || '');
+      setEditingFigNotes(data.figNotesMarkdown || '');
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        const detail = (error as { data?: { msg?: string } })?.data?.msg;
+        message.error(detail || 'Failed to load preview.');
+      }
     } finally {
-      setPreviewDataLoading(false)
+      if (!controller.signal.aborted) setPreviewDataLoading(false);
     }
   }
 
   const handleSaveNotes = async () => {
     if (!currentFilePath) return;
+    const target = previewRequest.current;
     setSaveLoading(true);
     try {
         await apis.saveNotes(currentFilePath, editingNotes);
+        if (target?.signal.aborted) return;
         message.success("Notes saved successfully!");
         setPreviewData(prev => ({ ...prev, metaText: editingNotes, dataNotes: editingNotes }));
         setIsEditingNotes(false);
@@ -1014,9 +870,11 @@ const FileManager: React.FC<IFileProps> = () => {
 
   const handleSaveFigNotes = async () => {
     if (!currentFilePath) return;
+    const target = previewRequest.current;
     setFigNotesSaveLoading(true);
     try {
         const res = await apis.saveFigNotes(currentFilePath, editingFigNotes);
+        if (target?.signal.aborted) return;
         const artifact = res?.data?.artifact;
         const nextMarkdown = artifact?.figNotesMarkdown ?? editingFigNotes;
         message.success("Fig Notes saved successfully!");
@@ -1040,6 +898,7 @@ const FileManager: React.FC<IFileProps> = () => {
       message.warning("No file selected.");
       return;
     }
+    const target = previewRequest.current;
     const normalizedFilePath = normalizeUiPath(currentFilePath);
     const fileName = getPathBaseName(normalizedFilePath);
     const lastSlashIndex = normalizedFilePath.lastIndexOf('/');
@@ -1049,8 +908,8 @@ const FileManager: React.FC<IFileProps> = () => {
     message.loading({ content: `Saving ${fileName}...`, key: 'saveDocumentFile', duration: 0 });
     await apis.uploadFile({ file: fileObj, path: dirPath });
     message.success({ content: `${fileName} saved.`, key: 'saveDocumentFile' });
-    await getFilePreview(fileName, currentFilePath, true);
-    await getFileDirs({ preserveExpansion: true });
+    if (!target?.signal.aborted) await getFilePreview(fileName, currentFilePath);
+    await getFileDirs(dirPath);
   };
 
   const handleCustomUpload: UploadProps['customRequest'] = async (options) => {
@@ -1063,14 +922,14 @@ const FileManager: React.FC<IFileProps> = () => {
       });
       message.success({ content: 'Upload Successful!', key: 'uploading' });
       if (onSuccess) onSuccess("ok");
-      await getFileDirs({ preserveExpansion: true });
+      await getFileDirs();
     } catch (err) {
       message.error({ content: 'Upload Failed.', key: 'uploading' });
       if (onError) onError(err as Error);
     }
   };
 
-  const handleDropUpload = async (files: File[], targetPath: string) => {
+  const handleDropUpload = useCallback(async (files: File[], targetPath: string) => {
     const normalizedTargetPath = normalizeUiPath(targetPath);
     const acceptedFiles = files.filter((file) => !shouldSkipDroppedFile(file as BrowserUploadFile, showHiddenTreeNodes));
     const skippedCount = files.length - acceptedFiles.length;
@@ -1107,7 +966,7 @@ const FileManager: React.FC<IFileProps> = () => {
               message.loading({ content: `Uploading ${index + 1}/${acceptedFiles.length}...`, key, duration: 0 });
             }
             message.success({ content: `Uploaded ${acceptedFiles.length} file(s).`, key });
-            await getFileDirs({ preserveExpansion: true });
+            await refreshContents(normalizedTargetPath);
           } catch (error) {
             message.error({ content: 'Drag upload failed.', key });
           } finally {
@@ -1116,16 +975,45 @@ const FileManager: React.FC<IFileProps> = () => {
         },
       });
     });
-  };
+  }, [refreshContents, showHiddenTreeNodes]);
 
-  useEffect(() => { getFileDirs() }, [])
+  useEffect(() => {
+    void folders.load();
+    const observer = new ResizeObserver(([entry]) => setHeight(Math.max(1, Math.floor(entry.contentRect.height))));
+    if (treeContainer.current) observer.observe(treeContainer.current);
+    return () => {
+      observer.disconnect();
+      folders.cancel();
+      previewRequest.current?.abort();
+    };
+  }, [folders]);
 
-  const onSelect: DirectoryTreeProps['onSelect'] = (_keys, info) => {
+  const renderTreeTitle = useCallback((node: TreeDataNode) => {
+    const path = String(node.key);
+    if (isCollectionKey(path)) {
+      return <div className="file-tree-node" title="Virtual collection · expand to access the original projects"
+        onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = 'none'; }}
+        onDrop={event => { event.preventDefault(); event.stopPropagation(); }}>
+        <span className="file-tree-node__name">{String(node.title)}</span>
+        <Tag color="blue">{node.children?.length} projects</Tag>
+      </div>;
+    }
+    const refreshParent = () => getFileDirs(folders.parent(path));
+    return node.isLeaf
+      ? <TreeTitle treeData={node} refreshFileList={refreshParent} />
+      : <TreeTitleWithMenu treeData={node} refreshFileList={refreshParent}
+          refreshContents={() => refreshContents(path)} failed={folders.failed.has(path)}
+          handleDropUpload={handleDropUpload} />;
+  }, [folders, revision, getFileDirs, refreshContents, handleDropUpload]);
+
+  const onSelect: DirectoryTreeProps['onSelect'] = (keys, info) => {
+    // DirectoryTree's Shift range can include an otherwise non-selectable row.
+    setSelectedKeys(keys.filter(key => byPath.has(String(key))));
+    if (!info.node.isLeaf) return;
     const node = info.node as FileTreeNode;
     const fileName = node.fileName || String(node.title || '');
     const filePath = String(node.key || '');
-    const isLeaf = Boolean(node.isLeaf);
-    if (filePath) { getFilePreview(fileName, filePath, isLeaf); }
+    if (filePath) void getFilePreview(fileName, filePath);
   };
 
   const handleCreateRootFolder = async () => {
@@ -1135,7 +1023,7 @@ const FileManager: React.FC<IFileProps> = () => {
     setIsRootModalOpen(false);
     try {
       await apis.createNewFolder(createCreateNewFolderDTO(folderName, normalizeUiPath(workDir || "./files")))
-      await getFileDirs({ preserveExpansion: true })
+      await getFileDirs()
     } catch {
       message.error('Failed to create root folder.');
     }
@@ -1306,7 +1194,8 @@ const FileManager: React.FC<IFileProps> = () => {
         style={{ display: "flex", flexDirection: "column", height: '100%' }}
         styles={{ header: { paddingLeft: '12px', paddingRight: '12px' }, body: { flex: 1, padding: '12px', overflow: "hidden" } }}
         className={'file'}
-        title={treeDataStateLoading ? 'File Manager (Loading...)' : `File Manager (Path: ${workDir})`}
+        title={workDir ? 'File Manager · ' + workDir : 'File Manager'}
+        extra={<PageTour id="files" />}
       >
         <div className={'file-content'} style={{ display: 'flex', height: '100%', gap: '12px' }}>
           
@@ -1354,14 +1243,16 @@ const FileManager: React.FC<IFileProps> = () => {
                   </Upload>
                 </Space>
                 <Space size={6} wrap className="file-dir-secondary-actions">
-                  <Tooltip title={checkedKeys.length === 0 ? "Select all files" : "Clear selection"}>
+                  <Input size="small" allowClear placeholder="Filter projects, collections and root files" value={filter}
+                    onChange={event => { setFilter(event.target.value); setClosedMatches([]); setCheckedKeys([]); }} />
+                  <Tooltip title={checkedKeys.length === 0 ? "Select visible files only, not entire folders" : "Clear selection"}>
                     <Button
                       className={'root-btn'}
                       size="small"
                       icon={checkedKeys.length === 0 ? <BorderOutlined /> : <CheckSquareOutlined />}
                       onClick={handleSelectAll}
                     >
-                      {checkedKeys.length === 0 ? 'Select All' : 'Clear'}
+                      {checkedKeys.length === 0 ? 'Select files' : 'Clear'}
                     </Button>
                   </Tooltip>
                   <Tooltip title={showHiddenTreeNodes ? "Hide dotfiles and cache folders" : "Show hidden dotfiles and cache folders"}>
@@ -1370,17 +1261,18 @@ const FileManager: React.FC<IFileProps> = () => {
                       checked={showHiddenTreeNodes}
                       checkedChildren="Hidden"
                       unCheckedChildren="Hidden"
-                      onChange={handleShowHiddenChange}
+                      onChange={setShowHiddenTreeNodes}
                     />
                   </Tooltip>
                   <Tooltip title="Collapse All Folders">
                     <Button className={'root-btn'} size="small" icon={<MinusSquareOutlined />} onClick={handleCollapseAll}>Collapse</Button>
                   </Tooltip>
-                  <Button className={'root-btn'} size="small" icon={<ReloadOutlined />} onClick={() => getFileDirs()}>Refresh</Button>
+                  <Button size="small" loading={folders.busy()} icon={<ReloadOutlined />} onClick={() => getFileDirs()}>Refresh root</Button>
                 </Space>
                 {checkedKeys.length > 0 && (
                   <Popconfirm
                     title={`Delete ${checkedKeys.length} selected item(s)?`}
+                    description="Selected folders include all contents, even hidden and unloaded files."
                     onConfirm={handleBatchDelete}
                     okText="Delete"
                     cancelText="Cancel"
@@ -1396,25 +1288,30 @@ const FileManager: React.FC<IFileProps> = () => {
                   </Popconfirm>
                 )}
               </div>
-              <div className="file-dir-tree-wrap">
-                {treeDataStateLoading && <Spin wrapperClassName={'file-dir'} />}
-                {!treeDataStateLoading && <DirectoryTree
+              {folders.failed.has('') && <div role="alert">Could not read this directory. Use Refresh root to retry.</div>}
+              <div className="file-dir-tree-wrap" ref={treeContainer}>
+                {!workDir && !folders.failed.has('') && <Spin delay={150} />}
+                {workDir && !filtered.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={filter ? 'No matching entries' : 'Empty directory'} />}
+                {workDir && filtered.length > 0 && <DirectoryTree
+                  height={height}
+                  virtual
+                  checkStrictly
                   multiple
                   checkable
                   showIcon
                   blockNode
                   className="file-dir-tree"
                   // [闁哄秶顭堢缓缍?濞达綀娉曢弫銈夊矗濡や礁浠橀悘鐐靛仦閳?expandedKeys闁挎稑鐬间簺闂?defaultExpandAll
-                  expandedKeys={expandedKeys}
+                  expandedKeys={visibleExpandedKeys}
                   onExpand={onExpand}
                   onCheck={onCheck}
                   checkedKeys={checkedKeys}
+                  selectedKeys={selectedKeys}
                   onSelect={onSelect}
-                  treeData={generateTreeData(treeDataState, {
-                    refreshFileList: getFileDirs,
-                    handleDropUpload: handleDropUpload,
-                              })}
-                  expandAction={'doubleClick'}
+                  treeData={filtered}
+                  icon={node => folders.busy(String(node.eventKey)) ? <Spin size="small" /> : fileIcon(node)}
+                  titleRender={renderTreeTitle}
+                  expandAction="click"
                 />}
               </div>
             </Card>

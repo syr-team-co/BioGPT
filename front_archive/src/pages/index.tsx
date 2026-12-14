@@ -1,21 +1,49 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import './index.scss';
-import { Menu, MenuProps } from 'antd';
-import { FolderOpenOutlined, MailOutlined, ProjectOutlined, RobotOutlined, SettingOutlined } from '@ant-design/icons';
-import { useLocation, useNavigate } from 'react-router';
+import { Menu, MenuProps, Spin } from 'antd';
+import { FolderOpenOutlined, MailOutlined, PlayCircleOutlined, ProjectOutlined, RobotOutlined, SettingOutlined } from '@ant-design/icons';
+import { Outlet, useLocation, useNavigate } from 'react-router';
 
-import TaskStudio from './TaskStudio';
-import File from './File';
 import ProjectWorkspace from './ProjectWorkspace';
-import RuntimeCenter from './RuntimeCenter';
-import Settings from './Settings';
-import SpecialistStudio from './SpecialistStudio';
-import Workflow from './Workflow';
-import Error from './Error';
 import SystemUpdateBanner from '../components/SystemUpdateBanner';
+import { OpenTour } from '../components/QuickTours/PageTour';
+import { suggestedLesson, type LessonId } from '../components/QuickTours/lessons';
 import { RESEARCH_WORKSPACE, TASK_STUDIO, SPECIALIST_HUB, canonicalPath, legacyPageRedirect, pageDocumentTitle } from '../routers/pageNavigation';
 
 type MenuItem = Required<MenuProps>['items'][number];
+
+const QuickTours = React.lazy(() => import('../components/QuickTours'));
+
+function TourButton({ initial, current, open }: { initial: LessonId; current: string; open: () => void }) {
+  const [hover, setHover] = useState(false);
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    if (!hover) return;
+    const timer = window.setTimeout(() => setShow(true), 550);
+    const dismiss = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { setHover(false); setShow(false); }
+    };
+    window.addEventListener('keydown', dismiss);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('keydown', dismiss);
+    };
+  }, [hover]);
+  const hide = () => { setHover(false); setShow(false); };
+  const watch = () => { hide(); open(); };
+  return (
+    <div className="tour-access"
+      onPointerEnter={e => { if (e.pointerType === 'mouse') setHover(true); }}
+      onPointerLeave={hide}>
+      <button type="button" className="tour-trigger" aria-haspopup="dialog" onClick={watch}>
+        <PlayCircleOutlined /> Quick tours
+      </button>
+      {show && <React.Suspense fallback={null}>
+        <QuickTours initial={initial} current={current} preview={watch} onClose={hide} />
+      </React.Suspense>}
+    </div>
+  );
+}
 
 const items: MenuItem[] = [
   {
@@ -44,6 +72,9 @@ const PageLayout: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const current = useMemo(() => canonicalPath(location.pathname), [location.pathname]);
+  const [onCanvas, setOnCanvas] = useState(false);
+  const [tour, setTour] = useState<LessonId | null>(null);
+  const suggestion = suggestedLesson(current, onCanvas);
   // Keep an opened Research Workspace mounted while the user visits another
   // top-level tab.  Its realtime subscriptions and execution rehydration must
   // not be torn down merely because the page is temporarily hidden.
@@ -82,6 +113,7 @@ const PageLayout: React.FC = () => {
           items={items}
           style={{ minWidth: 0, flex: 1, background: 'transparent', borderBottom: 'none' }}
         />
+        <TourButton key={current} current={current} initial={suggestion} open={() => setTour(suggestion)} />
         <button
           type="button"
           className={`header-settings${current === '/settings' ? ' active' : ''}`}
@@ -106,18 +138,18 @@ const PageLayout: React.FC = () => {
               }}
               aria-hidden={current !== RESEARCH_WORKSPACE.path}
             >
-              <ProjectWorkspace />
+              <ProjectWorkspace visible={current === RESEARCH_WORKSPACE.path} advancedMode={onCanvas}
+                setAdvancedMode={setOnCanvas} showTour={setTour} />
             </div>
           ) : null}
-          {current === TASK_STUDIO.path ? <TaskStudio /> : null}
-          {current === '/specialists' ? <SpecialistStudio /> : null}
-          {current === '/runtime' ? <RuntimeCenter /> : null}
-          {current === '/automation' ? <Workflow /> : null}
-          {current === '/artifacts' ? <File /> : null}
-          {current === '/settings' ? <Settings /> : null}
-          {current === '/error' ? <Error /> : null}
+          <React.Suspense fallback={<div className="project-workspace-loading" role="status"><Spin size="large" /></div>}>
+            <OpenTour.Provider value={setTour}><Outlet /></OpenTour.Provider>
+          </React.Suspense>
         </div>
       </div>
+      {tour && <React.Suspense fallback={<Spin fullscreen tip="Loading tour…" />}>
+        <QuickTours initial={tour} current={current} onClose={() => setTour(null)} />
+      </React.Suspense>}
     </div>
   );
 };

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { shouldRefreshExecutionDetails as refresh, sessionAction } from '../src/pages/BioLab/ExecutionSessionPollingPolicy';
-import { reconcileExecutionActionSnapshots } from '../src/pages/BioLab/BioLabRuntimeUtils';
+import { mergeExecutionSessionSnapshots, normalizeExecutionSessionDetails, reconcileExecutionActionSnapshots } from '../src/pages/BioLab/BioLabRuntimeUtils';
+import { SessionReads } from '../src/pages/BioLab/SessionReads';
 import type { ExecutionSessionAction, ExecutionSessionSummary } from '../src/pages/BioLab/BioLabTypes';
 
 const call = { call_id:'call1', sequence:1, tool:'read_file', args:{}, status:'completed', result:'Saved result' };
@@ -41,4 +42,42 @@ assert.equal(refresh(paused, {...session(paused), session_id:'new-session'}, ses
 // Empty graph/status snapshots never erase saved receipts; a new Run never inherits them.
 assert.equal(reconcileExecutionActionSnapshots(paused, {...paused, tool_calls:[]})?.tool_calls?.[0].result, 'Saved result');
 assert.deepEqual(reconcileExecutionActionSnapshots(paused, action({execution_run_id:'new', attempt_no:2}))?.tool_calls, undefined);
-console.log('Execution Session polling: task/run selection, idle wrapper, pause, continuation, and retained receipts passed');
+const compact = normalizeExecutionSessionDetails({
+  ...session(another), focused:true, selected_action_id:'a2', actions:[],
+  active_action_ids:['a1'], status:'running', runtime_slots:[{run_id:'run1', action_id:'a1'}],
+})!;
+const merged = mergeExecutionSessionSnapshots(session(running), compact);
+assert.equal(merged.current_action?.action_id, 'a2');
+assert.equal(merged.actions?.length, 2);
+assert.deepEqual(merged.active_action_ids, ['a1']);
+assert.equal(merged.runtime_slots?.[0].slot_id, 'run1');
+assert.equal(merged.status, 'running');
+const released = normalizeExecutionSessionDetails({...compact, active_action_ids:[], runtime_slots:[], status:'idle'})!;
+assert.deepEqual(mergeExecutionSessionSnapshots(merged, released).runtime_slots, []);
+
+const reads = new SessionReads();
+const requests: Array<{signal: AbortSignal, complete: () => void}> = [];
+const load = async (signal: AbortSignal) => {
+  await new Promise<void>(complete => requests.push({signal, complete}));
+  signal.throwIfAborted();
+  return 'details';
+};
+const first = reads.request('Robin', 'project/1', load);
+assert.equal(reads.request('Robin', 'project/1', load), first);
+const independent = reads.request('Other', 'project/1', load);
+const next = reads.request('Robin', 'project/2', load);
+assert.equal(requests.length, 3);
+assert.equal(requests[0].signal.aborted, true);
+assert.equal(requests[1].signal.aborted, false);
+requests[0].complete();
+await assert.rejects(first, {name:'AbortError'});
+assert.equal(reads.request('Robin', 'project/2', load), next, 'Late cleanup cannot discard a newer request');
+requests[2].complete();
+assert.equal(await next, 'details');
+const changed = reads.request('Robin', 'another-project/2', load);
+reads.cancel();
+requests[1].complete();
+requests[3].complete();
+await Promise.all([independent, changed].map(p => assert.rejects(p, {name:'AbortError'})));
+assert.equal(await reads.request('Robin', 'another-project/2', async () => 'fresh'), 'fresh');
+console.log('Execution Session polling: task/run selection, pause, continuation, receipts and request races passed');

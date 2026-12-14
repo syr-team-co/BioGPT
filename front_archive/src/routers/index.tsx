@@ -1,52 +1,32 @@
-import React, { Suspense, lazy } from 'react';
-import { createBrowserRouter } from 'react-router-dom';
-import { Spin } from 'antd';
+import { lazy } from 'react';
+import { createBrowserRouter, Navigate } from 'react-router-dom';
+import PageLayout from '../pages';
+import { LEGACY_PATHS, RESEARCH_WORKSPACE, SPECIALIST_HUB, TASK_STUDIO } from './pageNavigation';
 
-const AuthRoute = lazy(() => import('../components/AuthRoute'));
-const PageLayout = lazy(() => import('../pages'));
 const TaskStudio = lazy(() => import('../pages/TaskStudio'));
 const File = lazy(() => import('../pages/File'));
-const ProjectWorkspace = lazy(() => import('../pages/ProjectWorkspace'));
 const Workflow = lazy(() => import('../pages/Workflow'));
 const SpecialistStudio = lazy(() => import('../pages/SpecialistStudio'));
 const RuntimeCenter = lazy(() => import('../pages/RuntimeCenter'));
 const Settings = lazy(() => import('../pages/Settings'));
-const Error = lazy(() => import('../pages/Error'));
-const RedirectPageComponent = lazy(() => import('../components/RedirectPageComponent'));
+const ErrorPage = lazy(() => import('../pages/Error'));
 
-const wrap = (node: React.ReactNode) => <Suspense fallback={<Spin size="large" />}>{node}</Suspense>;
-
-const router = createBrowserRouter([
+export default createBrowserRouter([
   {
     path: '/',
-    element: wrap(
-      <AuthRoute>
-        <PageLayout />
-      </AuthRoute>
-    ),
+    element: <PageLayout />,
     children: [
-      { index: true, element: wrap(<ProjectWorkspace />) },
-      { path: 'workerspace', element: wrap(<ProjectWorkspace />) },
-      { path: 'studio', element: wrap(<TaskStudio />) },
-      { path: 'specialists', element: wrap(<SpecialistStudio />) },
-      { path: 'runtime', element: wrap(<RuntimeCenter />) },
-      { path: 'automation', element: wrap(<Workflow />) },
-      { path: 'artifacts', element: wrap(<File />) },
-      { path: 'settings', element: wrap(<Settings />) },
-      { path: 'error', element: wrap(<Error />) },
-      // Compatibility paths are canonicalized by PageLayout while preserving query parameters.
-      { path: 'projects', element: wrap(<ProjectWorkspace />) },
-      { path: 'chat', element: wrap(<TaskStudio />) },
-      { path: 'biolab', element: wrap(<ProjectWorkspace />) },
-      { path: 'worker-center', element: wrap(<SpecialistStudio />) },
-      { path: 'workflow', element: wrap(<Workflow />) },
-      { path: 'file', element: wrap(<File />) },
+      // The workspace lives alongside the outlet so its subscriptions survive tab switches.
+      { path: RESEARCH_WORKSPACE.path, element: <></> },
+      ...Object.keys(LEGACY_PATHS).map(path => ({ path, element: <></> })),
+      { path: TASK_STUDIO.path, element: <TaskStudio /> },
+      { path: SPECIALIST_HUB.path, element: <SpecialistStudio /> },
+      { path: '/runtime', element: <RuntimeCenter /> },
+      { path: '/automation', element: <Workflow /> },
+      { path: '/artifacts', element: <File /> },
+      { path: '/settings', element: <Settings /> },
+      { path: '/error', element: <ErrorPage /> },
     ],
   },
-  {
-    path: '*',
-    element: wrap(<RedirectPageComponent />),
-  },
+  { path: '*', element: <Navigate to="/" replace /> },
 ]);
-
-export default router;

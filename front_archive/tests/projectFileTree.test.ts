@@ -18,6 +18,19 @@ async function test() {
   assert.deepEqual(loadedDirectoryKeys(empty), ['outputs']);
   await assert.rejects(() => refreshExpandedDirectories([node('outputs')], new Set(['outputs']), async () => { throw new Error('offline'); }), /offline/);
   assert.equal(snapshot[0].children?.[0].children?.length, 1, 'Failed refresh cannot mutate the old snapshot');
+  const many = Array.from({length: 42}, (_, i) => node('T' + i));
+  let active = 0, peak = 0;
+  const expanded = new Set(many.flatMap(n => [n.key, n.key + '/figures']));
+  const refreshed = await refreshExpandedDirectories(many, expanded, async path => {
+    peak = Math.max(peak, ++active);
+    await Promise.resolve();
+    active--;
+    return path.endsWith('/figures') ? [node(path + '/plot.pdf', true)] : [node(path + '/figures')];
+  });
+  assert.equal(peak, 4, 'Bound parallel requests across expanded branches');
+  assert.equal(loadedDirectoryKeys(refreshed).length, 84);
+  assert.equal(refreshed[41].children?.[0].children?.[0].key, 'T41/figures/plot.pdf');
+  assert(many.every(row => row.children === undefined));
   console.log('Project file tree refresh tests passed');
 }
-void test();
+await test();

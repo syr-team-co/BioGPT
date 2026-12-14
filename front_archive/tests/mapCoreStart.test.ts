@@ -14,14 +14,19 @@ globalThis.fetch = async (url, options) => {
   return new Response(JSON.stringify(responseBody), { status: httpStatus });
 };
 try {
-  assert.equal(await verifyMapCoreStart('http://localhost:5000', '/app/files/project with spaces', action), preview.approval_hash,
+  assert.deepEqual(await verifyMapCoreStart('http://localhost:5000', '/app/files/project with spaces', action),
+    { approvalHash: preview.approval_hash, selection: {} },
     'Start obtains its receipt directly, without waiting for a modal confirmation');
-  assert.equal(requests.length, 1);
-  assert.equal(requests[0].pathname, '/api/mapcore/start-preview');
-  assert.equal(requests[0].searchParams.get('project_path'), '/app/files/project with spaces');
-  assert.equal(requests[0].searchParams.get('action_id'), action.action_id);
+  assert.deepEqual(requests.map(r => r.pathname), ['/api/mapcore/start-defaults', '/api/mapcore/start-preview']);
+  assert.equal(requests[1].searchParams.get('project_path'), '/app/files/project with spaces');
+  assert.equal(requests[1].searchParams.get('action_id'), action.action_id);
   assert.equal(await verifyMapCoreStart('', '', { ...action, authority: undefined }), undefined);
-  assert.equal(requests.length, 1, 'Legacy confirmation does not request a MapCore receipt');
+  assert.equal(requests.length, 2, 'Legacy confirmation does not request a MapCore receipt');
+  assert.deepEqual(await verifyMapCoreStart('http://localhost:5000', '/test', { ...action, execution_intent: 'resume' }),
+    { approvalHash: preview.approval_hash, selection: {} });
+  assert.equal(requests.length, 3, 'Resume never asks for new defaults');
+  assert.equal(requests[2].pathname, '/api/mapcore/start-preview');
+  assert.equal(requests[2].searchParams.has('execution_profile'), false);
 
   responseBody = { code: 200, data: { ...preview, snapshot: { ...preview.snapshot, action_version: 5 } } };
   await assert.rejects(verifyMapCoreStart('http://localhost:5000', '/test', action), /Task changed/);

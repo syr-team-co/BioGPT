@@ -16,8 +16,6 @@ import {
 } from './BioLabRuntimeUtils';
 import type {
   ExecutionSessionAction,
-  SharePackFileRef,
-  StrategyNode,
   ToolCallInfo,
   WorkflowArtifact,
 } from './BioLabTypes';
@@ -47,89 +45,6 @@ export const getPathBaseName = (rawPath?: string | null): string => {
   if (!normalized) return '';
   const parts = normalized.split('/');
   return parts[parts.length - 1] || normalized;
-};
-
-export const resolveProjectFilePath = (projectPath: string, rawPath?: string | null): string => {
-  const project = normalizeUiPath(projectPath).replace(/\/$/, '');
-  const value = normalizeUiPath(rawPath).trim();
-  if (!value) return '';
-  const filesRootMatch = project.match(/^(.*\/files)(?:\/.*)?$/i);
-  const filesRoot = filesRootMatch ? filesRootMatch[1] : '';
-  if (value === '/app/files' || value === '/workspace/files') {
-    return filesRoot || value;
-  }
-  if (value.startsWith('/app/files/') || value.startsWith('/workspace/files/')) {
-    if (filesRoot) {
-      const suffix = value.replace(/^\/(?:app|workspace)\/files\/?/, '');
-      return suffix ? `${filesRoot}/${suffix}` : filesRoot;
-    }
-    return value;
-  }
-  if (/^[a-zA-Z]:\//.test(value) || value.startsWith('/mnt/') || (value.startsWith('/') && !value.startsWith('./'))) {
-    return value;
-  }
-  if (!project) return value;
-  if (value.startsWith('./')) {
-    return `${project}/${value.slice(2)}`;
-  }
-  return `${project}/${value.replace(/^\/+/, '')}`;
-};
-
-export const collectSharePackFileRefs = (
-  nodes: any[],
-  out: Record<string, SharePackFileRef> = {},
-): Record<string, SharePackFileRef> => {
-  const items = Array.isArray(nodes) ? nodes : [];
-  items.forEach((node) => {
-    const normalizedPath = normalizeUiPath(node?.path);
-    if (normalizedPath && String(node?.metaSource || '').trim() === 'imported_biopack') {
-      out[normalizedPath] = {
-        metaSource: 'imported_biopack',
-        importPackId: String(node?.importPackId || '').trim() || undefined,
-        sourceSha256: String(node?.sourceSha256 || '').trim() || undefined,
-      };
-    }
-    if (Array.isArray(node?.dirList) && node.dirList.length > 0) {
-      collectSharePackFileRefs(node.dirList, out);
-    }
-  });
-  return out;
-};
-
-const resolveTreeNodeTitle = (node: any): string => {
-  const rawName = String(node?.name || '').trim();
-  if (rawName && !/^[A-Za-z]:[\\/]/.test(rawName) && !rawName.includes('/') && !rawName.includes('\\')) {
-    return rawName;
-  }
-  return getPathBaseName(node?.path) || rawName || 'Untitled';
-};
-
-export const formatProjectTreeNodes = (nodes: any[]): any[] => {
-  const items = Array.isArray(nodes) ? nodes : [];
-  return items
-    .filter((node) => {
-      const name = String(node?.name || '').trim();
-      return !!name && !name.startsWith('.') && name !== '__pycache__';
-    })
-    .map((node) => {
-      const isDirectory = !node?.isFile;
-      const normalizedPath = normalizeUiPath(node?.path);
-      return {
-        title: resolveTreeNodeTitle(node),
-        value: normalizedPath,
-        key: normalizedPath,
-        children: node?.dirList && node.dirList.length > 0 ? formatProjectTreeNodes(node.dirList) : [],
-        isLeaf: !isDirectory,
-        selectable: isDirectory,
-        disabled: !isDirectory,
-      };
-    })
-    .sort((a, b) => {
-      const aDir = !a?.isLeaf;
-      const bDir = !b?.isLeaf;
-      if (aDir !== bDir) return aDir ? -1 : 1;
-      return String(a?.title || '').localeCompare(String(b?.title || ''), undefined, { sensitivity: 'base' });
-    });
 };
 
 export const getResponsiveOverlayWidth = (preferred: number, min = 360, horizontalPadding = 32): number => {
@@ -199,104 +114,9 @@ export const ToolCallCard = ({ toolCall }: { toolCall: ToolCallInfo }) => {
   );
 };
 
-export const renderSharePackPathTag = (
-  currentFolder: string,
-  pathValue: string,
-  sharePackFileMap: Record<string, SharePackFileRef>,
-  color: string,
-) => {
-  const resolved = resolveProjectFilePath(currentFolder, pathValue);
-  const info = sharePackFileMap[resolved];
-  if (!info) return null;
-  return (
-    <Tooltip
-      title={
-        <div style={{ maxWidth: 320 }}>
-          <div><strong>Imported via Share Pack</strong></div>
-          {info.importPackId ? <div>Pack ID: {info.importPackId}</div> : null}
-          {info.sourceSha256 ? <div>SHA256: {info.sourceSha256}</div> : null}
-        </div>
-      }
-    >
-      <Tag color={color} style={{ marginInlineEnd: 0 }}>
-        Share Pack
-      </Tag>
-    </Tooltip>
-  );
-};
-
-const getNodeSharePackRefs = (
-  currentFolder: string,
-  rawPaths: string[] | undefined,
-  sharePackFileMap: Record<string, SharePackFileRef>,
-): Array<{ path: string; info: SharePackFileRef }> => {
-  const refs = new Map<string, { path: string; info: SharePackFileRef }>();
-  (rawPaths || []).forEach((rawPath) => {
-    const resolved = resolveProjectFilePath(currentFolder, rawPath);
-    const info = sharePackFileMap[resolved];
-    if (!resolved || !info || refs.has(resolved)) return;
-    refs.set(resolved, { path: rawPath, info });
-  });
-  return Array.from(refs.values());
-};
-
-export const renderNodeSharePackSummaryTags = (
-  currentFolder: string,
-  step: StrategyNode,
-  sharePackFileMap: Record<string, SharePackFileRef>,
-) => {
-  const inputRefs = getNodeSharePackRefs(currentFolder, step.inputs, sharePackFileMap);
-  const outputRefs = getNodeSharePackRefs(currentFolder, step.outputs, sharePackFileMap);
-  if (inputRefs.length === 0 && outputRefs.length === 0) return null;
-
-  return (
-    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
-      {inputRefs.length > 0 ? (
-        <Tooltip
-          title={
-            <div style={{ maxWidth: 320 }}>
-              <div><strong>Share Pack Inputs</strong></div>
-              {inputRefs.map(({ path, info }) => (
-                <div key={`input:${path}`}>
-                  {path}
-                  {info.importPackId ? ` | ${info.importPackId}` : ''}
-                </div>
-              ))}
-            </div>
-          }
-        >
-          <Tag color="purple" style={{ marginInlineEnd: 0, fontSize: 11, paddingInline: 6 }}>
-            Share Pack Inputs {inputRefs.length}
-          </Tag>
-        </Tooltip>
-      ) : null}
-      {outputRefs.length > 0 ? (
-        <Tooltip
-          title={
-            <div style={{ maxWidth: 320 }}>
-              <div><strong>Share Pack Outputs</strong></div>
-              {outputRefs.map(({ path, info }) => (
-                <div key={`output:${path}`}>
-                  {path}
-                  {info.importPackId ? ` | ${info.importPackId}` : ''}
-                </div>
-              ))}
-            </div>
-          }
-        >
-          <Tag color="geekblue" style={{ marginInlineEnd: 0, fontSize: 11, paddingInline: 6 }}>
-            Share Pack Outputs {outputRefs.length}
-          </Tag>
-        </Tooltip>
-      ) : null}
-    </div>
-  );
-};
-
 export const renderPlanDetails = (
   step: any,
   currentFolder: string,
-  sharePackFileMap: Record<string, SharePackFileRef>,
   apiBaseUrl = '',
   onOpenArtifactPreview?: (artifact: WorkflowArtifact) => void | Promise<void>,
   onConfirmExecutionAction?: (action: ExecutionSessionAction, executionSessionId: string) => void | Promise<void>,
@@ -470,7 +290,6 @@ export const renderPlanDetails = (
               {outputs.map((path: string) => (
                 <div key={path}>
                   {path}
-                  {renderSharePackPathTag(currentFolder, path, sharePackFileMap, 'purple')}
                 </div>
               ))}
             </div>

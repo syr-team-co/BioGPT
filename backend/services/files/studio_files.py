@@ -118,18 +118,29 @@ def list_files(root, relative=""):
     if not base.is_dir():
         raise ValueError("Select a directory")
     entries = []
-    for child in sorted(base.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())):
-        if child.name.startswith(".") or child.is_symlink():
-            continue
-        rel = child.relative_to(root).as_posix()
-        try:
-            safe_path(root, rel)
-            entries.append({"path": rel, "name": child.name, "directory": child.is_dir(),
-                            "bytes": child.stat().st_size if child.is_file() else 0})
-        except (ValueError, OSError):
-            continue
-        if len(entries) >= 500:
-            break
+    # safe_path has checked the entire ancestor chain. A DirEntry is exactly
+    # one child, so we only need to validate its name, type and link count.
+    with os.scandir(base) as children:
+        for child in children:
+            if child.name.startswith(".") or "\\" in child.name or ":" in child.name:
+                continue
+            try:
+                directory = child.is_dir(follow_symlinks=False)
+                if directory and hasattr(child, "is_junction") and child.is_junction():
+                    continue
+                size = 0
+                if not directory:
+                    if not child.is_file(follow_symlinks=False):
+                        continue
+                    meta = child.stat(follow_symlinks=False)
+                    if not stat.S_ISREG(meta.st_mode) or meta.st_nlink != 1:
+                        continue
+                    size = meta.st_size
+                entries.append({"path": Path(child.path).relative_to(root).as_posix(),
+                                "name": child.name, "directory": directory, "bytes": size})
+            except (ValueError, OSError):
+                continue
+    entries.sort(key=lambda row: (not row["directory"], row["name"].lower()))
     return entries
 
 
@@ -221,20 +232,25 @@ class StudioFiles:
         cached = getattr(self, "_projects", None)
         if not fresh and cached and time.monotonic() - cached[0] < PROJECT_CACHE_SECONDS:
             return [dict(row) for row in cached[1]]
+        base = self.files_root.resolve() if self.files_root.is_dir() else None
         roots = set()
-        if self.files_root.is_dir():
-            roots.update(p for p in self.files_root.iterdir() if p.is_dir() and not p.is_symlink() and not p.name.startswith("."))
+        if base is not None:
+            # DirEntry already has the type on supported mounts. Avoid multiple
+            # stat/realpath round trips for each of the local project roots.
+            with os.scandir(base) as entries:
+                roots.update(base / e.name for e in entries
+                             if not e.name.startswith(".") and e.is_dir(follow_symlinks=False)
+                             and not (hasattr(e, "is_junction") and e.is_junction()))
+        registered = set()
         try:
             from sqlalchemy import select
             from backend.services.mapcore.store import configured_store
             from backend.services.mapcore import schema
             with configured_store().read_snapshot() as conn:
-                roots.update(Path(p) for p in conn.execute(select(schema.projects.c.source_path)).scalars())
+                registered.update(Path(p) for p in conn.execute(select(schema.projects.c.source_path)).scalars())
         except Exception:
             pass  # File-backed projects remain usable without a configured map.
-        records = []
-        base = self.files_root.resolve() if self.files_root.is_dir() else None
-        for root in roots:
+        for root in registered - roots:
             if not root.is_dir() or root.is_symlink():
                 continue
             root = root.resolve()
@@ -242,6 +258,9 @@ class StudioFiles:
             if base is not None and base in root.parents and any(
                     part.startswith(".") for part in root.relative_to(base).parts):
                 continue
+            roots.add(root)
+        records = []
+        for root in roots:
             records.append({"id": hashlib.sha256(str(root).encode()).hexdigest()[:24],
                             "name": root.name, "path": str(root)})
         records = sorted({r["id"]: r for r in records}.values(), key=lambda x: x["name"].lower())

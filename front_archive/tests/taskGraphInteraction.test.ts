@@ -1,7 +1,19 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { Node } from 'reactflow';
-import { rememberTaskPositions, refreshTaskNodes, type TaskPositions } from '../src/pages/BioLab/TaskGraphInteraction';
+import { createTaskLayoutCache, rememberTaskPositions, refreshTaskNodes, type TaskPositions } from '../src/pages/BioLab/TaskGraphInteraction';
+
+const layout = createTaskLayoutCache();
+let calls = 0;
+const compute = () => ({ a: { x: ++calls, y: 1 } });
+const link = { source: 'a', target: 'b' };
+const first = layout(['a', 'b'], [link], 'full', compute);
+assert.equal(layout(['a', 'b'], [{...link}], 'full', compute), first, 'Status refresh reuses geometry');
+layout(['a', 'b'], [], 'full', compute);
+layout(['b', 'a'], [], 'full', compute);
+layout(['b', 'a'], [], 'mini', compute);
+createTaskLayoutCache()(['b', 'a'], [], 'mini', compute);
+assert.equal(calls, 5, 'Links, order, density and project changes invalidate layout');
 
 const positions: TaskPositions = {};
 const previous: Node[] = [{ id: 'a', position: { x: 10, y: 20 }, data: { status: 'running' },

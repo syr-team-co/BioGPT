@@ -1,7 +1,7 @@
 // Compile task-display/receipt tests in memory; no app/server or user data.
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
-for (const name of ['taskInputPaths', 'taskDependencyFocus', 'taskGraphInteraction', 'executionSessionPolling', 'mapCoreStart', 'taskCardPresentation', 'fileChangeVisibility', 'projectMap', 'taskUpdateView', 'taskLifecycle', 'taskPlanningChat', 'taskProposalRefresh', 'workerChatLoading', 'executionActionReconciliation', 'liveStateMerge', 'taskRevisionView', 'taskContinuation']) {
+for (const name of ['taskLineage', 'taskInputPaths', 'taskDependencyFocus', 'taskGraphInteraction', 'taskGraphScale', 'executionSessionPolling', 'mapCoreStart', 'taskCardPresentation', 'fileChangeVisibility', 'projectMap', 'taskUpdateView', 'taskLifecycle', 'taskPlanningChat', 'taskProposalRefresh', 'workerChatLoading', 'executionActionReconciliation', 'liveStateMerge', 'taskRevisionView', 'taskContinuation']) {
   const result = await build({ entryPoints: [`tests/${name}.test.ts`], bundle: true,
     platform: 'node', format: 'esm', write: false });
   await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`);

@@ -19,28 +19,4 @@ export function workspaceFilePath(value: string, projectPath = ''): string {
   return !relative || relative === '.' ? workspaceRoot : `${workspaceRoot}/${relative}`;
 }
 
-/** Clipboard API requires a secure context; LAN/HTTP deployments need the fallback. */
-export async function copyPathToClipboard(path: string): Promise<void> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(path);
-      return;
-    }
-  } catch {
-    // Browser permission policies may block the modern API but allow a user-initiated copy.
-  }
-  const focused = document.activeElement as HTMLElement | null;
-  const field = document.createElement('textarea');
-  field.value = path;
-  field.readOnly = true;
-  field.style.cssText = 'position:fixed;left:0;top:0;opacity:0;pointer-events:none';
-  document.body.appendChild(field);
-  try {
-    field.focus({ preventScroll: true });
-    field.select();
-    if (!document.execCommand('copy')) throw new Error('Clipboard access was denied');
-  } finally {
-    field.remove();
-    focused?.focus({ preventScroll: true });
-  }
-}
+export { copyText as copyPathToClipboard } from '../../utils/copyText';

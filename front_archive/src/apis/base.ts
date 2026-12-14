@@ -52,7 +52,6 @@ export class Request {
     // 响应拦截器
     this.instance.interceptors.response.use(
       (res: AxiosResponse) => {
-        console.log('==> lanjieqi',res)
         // 直接返回res，当然你也可以只返回res.data
         const responseResult = res.data
         // 定制修改
@@ -80,12 +79,10 @@ export class Request {
         // return Promise.reject(responseResult?.msg || `接口报错`);
       },
       (err: any) => {
-        console.log("=====> erre", err)
-        if (err?.config?.url?.startsWith("/api/files/preview")) {
-          message.destroy()
-          err.response?.data?.msg !== "File not found" && message.error(err.response?.data?.msg || "Service unavailable. Please try again later.")
-          window.location.href = '/file'
-          return Promise.reject(err.response)
+        if (axios.isCancel(err)) return Promise.reject(err)
+        if (err?.config?.url?.startsWith("/api/files/preview") || err?.config?.url === "/api/files/children") {
+          // The file manager keeps a per-folder/file error and retry action.
+          return Promise.reject(err.response || err)
         }
         // 这里用来处理http常见错误，进行全局提示。
         // 不要在全局拦截器里把普通接口错误强制跳转到 /error：
@@ -135,48 +132,6 @@ export class Request {
         message.error(err?.response?.data?.msg || _message || "Service unavailable. Please try again later.")
 
 
-        // const maxAttempts = 3;
-        // const attemptKey = 'BioGPT___refreshAttempt';
-        // const timeKey = 'BioGPT___lastRefreshTime';
-        // // 获取当前时间戳
-        // const now = Date.now();
-        // // 从localStorage中获取刷新尝试次数和最后一次刷新时间
-        // // @ts-ignore
-        // let refreshAttempt = parseInt(localStorage.getItem(attemptKey), 10) || 0;
-        // // @ts-ignore
-        // let lastRefreshTime = parseInt(localStorage.getItem(timeKey), 10) || 0;
-
-        // // 检查是否在5分钟内
-        // if (now - lastRefreshTime < 5 * 60 * 1000 || (refreshAttempt === 0 && lastRefreshTime === 0)) {
-        //   // 检查尝试次数
-        //   if (refreshAttempt > maxAttempts) {
-        //     window.location.href = '/error'
-        //     message.destroy()
-        //     message.warning('已达到最大尝试次数，5分钟内不再尝试刷新。');
-        //     return;
-        //   }
-        //   else {
-        //     message.destroy()
-        //     message.error(_message + ', 3s后将自动刷新重试~', 3)
-        //     console.log('refreshAttempt', refreshAttempt)
-        //     setTimeout(() => {
-        //       refreshAttempt += 1
-        //       localStorage.setItem(attemptKey, String(refreshAttempt))
-        //       localStorage.setItem(timeKey, now.toString())
-        //       window.location.reload()
-        //     }, 3000)
-        //   }
-        // } else {
-        //   message.destroy()
-        //   message.error(_message + ', 3s后将自动刷新重试', 3)
-        //   // 重置尝试次数和时间戳
-        //   localStorage.setItem(attemptKey, '0');
-        //   localStorage.setItem(timeKey, now.toString());
-        //   setTimeout(() => {
-        //     window.location.reload()
-        //   },3000)
-        // }
-        // 这里是AxiosError类型，所以一般我们只reject我们需要的响应即可
         return Promise.reject(err.response);
       }
     );

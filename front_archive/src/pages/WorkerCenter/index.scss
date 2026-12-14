@@ -77,6 +77,7 @@
 }
 
 .worker-card {
+  min-width: 0;
   border-radius: 12px !important;
   border: 1px solid #e2e8f0 !important;
   box-shadow: 0 8px 22px rgba(15, 23, 42, 0.06);
@@ -95,8 +96,16 @@
   }
 
   .ant-card-extra {
-    flex-shrink: 0;
+    max-width: 42%;
+    .ant-tag {
+      max-width: 100%;
+      margin-inline-end: 0;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
   }
+  .ant-card-head-title > .ant-space { max-width: 100%; }
+  .ant-space-item { min-width: 0; }
 }
 
 .worker-card-title-block {
@@ -247,7 +256,12 @@
   }
 
   .worker-card-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .worker-card {
+    .ant-card-head { padding: 0 12px; }
+    .ant-card-body { padding: 12px; }
+    .worker-card-line { flex-wrap: wrap; }
   }
 }
 

@@ -232,7 +232,6 @@ interface UseProjectBootstrapArgs {
   scheduleRuntimeSync: (runId: number, opts?: { fetchArtifacts?: boolean; delayMs?: number }) => void;
   schedulePlanRuntimeRefresh: (folder: string, delayMs?: number) => void;
   refreshPlanAndHybrid: (folder: string) => void;
-  loadFiles: () => void;
   normalizeExecutionLogType: (value: any) => any;
   normalizeExecutionLog: (value: any) => ExecutionLog;
   buildWorkerScopeKey: (value: any) => string;
@@ -289,7 +288,6 @@ export const useProjectBootstrap = ({
   scheduleRuntimeSync,
   schedulePlanRuntimeRefresh,
   refreshPlanAndHybrid,
-  loadFiles,
   normalizeExecutionLogType,
   normalizeExecutionLog,
   buildWorkerScopeKey,
@@ -574,7 +572,6 @@ export const useProjectBootstrap = ({
                     });
                     return [...prev, workerDoneMessage];
                   });
-                  loadFiles();
                 } else if (payload.type === 'error' && payload.task_id) {
                   setWorkerCells((prev) => {
                     const cells = prev[workerScopeKey];
@@ -858,7 +855,6 @@ export const useProjectBootstrap = ({
               });
               return [...prev, workerDoneMessage];
             });
-            loadFiles();
           }
 
           if (payload.type === 'error' && payload.task_id) {

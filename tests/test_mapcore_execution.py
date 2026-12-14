@@ -165,6 +165,59 @@ def test_selected_idle_task_does_not_hide_another_live_run(commands, runtime):
     assert commands.session_view(sid)['status'] == 'idle'
 
 
+def test_focused_get_preserves_session_without_exposing_sibling_traces(commands, runtime):
+    from types import SimpleNamespace
+    from backend.routes.mapcore_live_adapter import actions
+
+    live = launched(commands, runtime)
+    tool(runtime, live, "started")
+    tool(runtime, live, "completed", result="receipt of live task", exit_code=0)
+    sid = commands.current(live["action_id"])[0]["session_id"]
+    bound = SimpleNamespace(project_id="p1", store=commands.store, tasks=lambda: commands)
+    other = create(commands, "other")
+    head = commands.store.project("p1")["head_seq"]
+    for receipt in (other, live):
+        params = dict(worker_id=1, view="selected", action_id=receipt["action_id"])
+        view = actions(bound, params, None)["execution_session"]
+        full = commands.session_view(sid, selected_action_id=receipt["action_id"])
+        assert len(full["actions"]) == 2
+        assert view["focused"] and view["actions"] == []
+        for key in ("current_action", "runtime_slots", "projection", "active_action_ids", "status"):
+            assert view[key] == full[key]
+        assert view["status"] == "running" and view["active_action_ids"] == [live["action_id"]]
+        assert ("receipt of live task" in str(view)) == (receipt == live)
+    with pytest.raises(ValueError):
+        actions(bound, {**params, "worker_id": 2}, None)
+    with pytest.raises(ValueError):
+        actions(bound, {**params, "action_id": "unknown"}, None)
+    with pytest.raises(ValueError):
+        commands.session_view(sid, selected_only=True)
+    assert commands.store.project("p1")["head_seq"] == head
+
+
+def test_session_queries_do_not_scale_per_sibling(commands, runtime):
+    from sqlalchemy import event
+
+    live = launched(commands, runtime)
+    sid = commands.current(live["action_id"])[0]["session_id"]
+    def reads(focused):
+        counts = []
+        def count(*_):
+            counts.append(1)
+        event.listen(commands.store.engine, "before_cursor_execute", count)
+        try:
+            commands.session_view(sid, selected_action_id=live["action_id"], selected_only=focused)
+        finally:
+            event.remove(commands.store.engine, "before_cursor_execute", count)
+        return len(counts)
+    assert reads(True) == reads(False)
+    create(commands, "second")
+    pair = reads(True), reads(False)
+    for i in range(12):
+        create(commands, f"more-{i}")
+    assert (reads(True), reads(False)) == pair
+
+
 def test_stop_during_result_review_keeps_task_and_rejects_late_completion(commands, runtime):
     receipt = launched(commands, runtime)
     finish(runtime, receipt)

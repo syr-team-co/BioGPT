@@ -1,33 +1,26 @@
 import React, { memo, useState } from "react";
 import apis from "../../../apis";
 import { createDeleteFileFolderDTO } from "../../../apis/creator";
-import { Button, Modal, Tooltip } from "antd";
+import { Button, Modal, Tooltip, type TreeDataNode } from "antd";
 import { DeleteOutlined } from "@ant-design/icons";
-import { setIsPrevDelete } from "../../../reducers/slices/commonSlice";
-import { useAppDispatch } from "../../../hooks/useReduxState";
 import RenameEntryButton from './RenameEntryButton';
 
 interface ITreeTitleProps {
-  treeData: any;
-  id: any;
-  refreshFileList: () => any;
+  treeData: TreeDataNode;
+  refreshFileList: () => Promise<void>;
 }
 
 const TreeTitle = (props: ITreeTitleProps) => {
   const { treeData, refreshFileList } = props;
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const dispatch = useAppDispatch();
 
   const nodePath = String(treeData?.key || "");
   const nodeTitle = String(treeData?.title || "");
 
   const handleOk = async () => {
-    dispatch(setIsPrevDelete(true));
     await apis.deleteFileFolder(createDeleteFileFolderDTO(nodePath, nodeTitle));
     setIsModalOpen(false);
-    if (refreshFileList) {
-      refreshFileList();
-    }
+    await refreshFileList();
   };
 
   const handleCancel = () => {

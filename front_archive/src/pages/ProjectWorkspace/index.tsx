@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import ProjectPicker, { type ProjectOption } from '../../components/ProjectPicker';
 import {
   Button,
   Card,
@@ -7,7 +8,6 @@ import {
   List,
   message,
   Modal,
-  Select,
   Space,
   Spin,
   Tag,
@@ -20,6 +20,7 @@ import {
   EditOutlined,
   ExperimentOutlined,
   FolderOpenOutlined,
+  PlayCircleOutlined,
   ReloadOutlined,
 } from '@ant-design/icons';
 import {
@@ -27,6 +28,7 @@ import {
   writeProjectWorkspaceFolder,
 } from '../../utils/projectWorkspaceStorage';
 import './index.scss';
+import type { LessonId } from '../../components/QuickTours/lessons';
 
 const API_BASE_URL = (process.env.REACT_APP_API_BASE_URL || '').replace(/\/$/, '');
 const BioLabPage = React.lazy(() => import('../BioLab'));
@@ -118,11 +120,6 @@ interface ProjectWorkspaceData {
   };
 }
 
-interface ProjectOption {
-  label: string;
-  value: string;
-}
-
 interface SystemResourceSnapshot {
   available?: boolean;
   scope?: string;
@@ -168,7 +165,14 @@ const formatAvailableMemory = (bytes?: number) => {
   return `${(value / 1024 ** 3).toFixed(value >= 10 * 1024 ** 3 ? 0 : 1)} GB`;
 };
 
-const ProjectWorkspace: React.FC = () => {
+interface WorkspaceProps {
+  visible: boolean;
+  advancedMode: boolean;
+  setAdvancedMode: (open: boolean) => void;
+  showTour: (id: LessonId) => void;
+}
+
+const ProjectWorkspace: React.FC<WorkspaceProps> = ({ visible, advancedMode, setAdvancedMode, showTour }) => {
   const [projectPath, setProjectPath] = useState(() => readProjectWorkspaceFolder());
   const [projectOptions, setProjectOptions] = useState<ProjectOption[]>(() => {
     const current = readProjectWorkspaceFolder();
@@ -176,9 +180,8 @@ const ProjectWorkspace: React.FC = () => {
   });
   const [projectsLoading, setProjectsLoading] = useState(false);
   const [workspace, setWorkspace] = useState<ProjectWorkspaceData | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(() => Boolean(projectPath));
   const [actionKey, setActionKey] = useState('');
-  const [advancedMode, setAdvancedMode] = useState(false);
   const [systemResources, setSystemResources] = useState<SystemResourceSnapshot | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [editName, setEditName] = useState('');
@@ -186,11 +189,18 @@ const ProjectWorkspace: React.FC = () => {
   const [editObjective, setEditObjective] = useState('');
   const [editConstraints, setEditConstraints] = useState('');
   const [editConfirmed, setEditConfirmed] = useState(true);
+  const pickerRequest = useRef<AbortController>();
+  const workspaceRequest = useRef<AbortController>();
+  const selectedPath = useRef(projectPath);
 
   const loadProjects = useCallback(async () => {
+    pickerRequest.current?.abort();
+    pickerRequest.current = new AbortController();
+    const { signal } = pickerRequest.current;
     setProjectsLoading(true);
     try {
-      const payload = await fetch(`${API_BASE_URL}/api/files`).then(parseResponse);
+      const payload = await fetch(`${API_BASE_URL}/api/files?view=projects`, { signal }).then(parseResponse);
+      if (signal.aborted) return;
       const folders = Array.isArray(payload?.data?.files) ? payload.data.files : [];
       const options = folders
         .filter((item: any) => {
@@ -199,6 +209,7 @@ const ProjectWorkspace: React.FC = () => {
         })
         .map((item: any) => ({
           label: String(item.name).trim(),
+          collection: item.collection,
           value: String(item.path || '').replace(/\\/g, '/').replace(/\/$/, ''),
         }))
         .filter((item: ProjectOption) => item.value)
@@ -207,62 +218,95 @@ const ProjectWorkspace: React.FC = () => {
         );
       setProjectOptions(options);
     } catch (error) {
-      message.error(error instanceof Error ? error.message : 'Failed to load projects.');
+      if (!signal.aborted) message.error(error instanceof Error ? error.message : 'Failed to load projects.');
     } finally {
-      setProjectsLoading(false);
+      if (!signal.aborted) setProjectsLoading(false);
     }
   }, []);
 
   const refresh = useCallback(async () => {
+    // An edit or confirmation on the last project may finish after switching.
+    if (selectedPath.current !== projectPath) return;
+    workspaceRequest.current?.abort();
     const path = projectPath.trim();
     if (!path) {
       setWorkspace(null);
+      setLoading(false);
       return;
     }
+    workspaceRequest.current = new AbortController();
+    const { signal } = workspaceRequest.current;
     setLoading(true);
     try {
       const payload = await fetch(
-        `${API_BASE_URL}/api/projects/workspace?project_path=${encodeURIComponent(path)}&timeline_limit=30`,
+        `${API_BASE_URL}/api/projects/workspace?project_path=${encodeURIComponent(path)}&timeline_limit=30&view=overview`,
+        { signal },
       ).then(parseResponse);
+      if (signal.aborted) return;
       setWorkspace(payload?.data || null);
       writeProjectWorkspaceFolder(path);
     } catch (error) {
+      if (signal.aborted) return;
       setWorkspace(null);
       message.error(error instanceof Error ? error.message : 'Failed to load the project.');
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   }, [projectPath]);
 
   useEffect(() => {
     void loadProjects();
+    return () => pickerRequest.current?.abort();
   }, [loadProjects]);
 
   useEffect(() => {
     void refresh();
+    return () => workspaceRequest.current?.abort();
   }, [refresh]);
 
   useEffect(() => {
-    if (!advancedMode) return undefined;
-    let active = true;
+    if (!advancedMode || !visible) return;
+    let timer: number | undefined;
+    let pending: AbortController | undefined;
     const loadSystemResources = async () => {
+      if (pending || document.hidden) return;
+      pending = new AbortController();
+      const { signal } = pending;
       try {
-        const payload = await fetch(`${API_BASE_URL}/api/worker/runtime_status`).then(parseResponse);
-        if (active) setSystemResources(payload?.data?.system_resources || null);
+        const payload = await fetch(`${API_BASE_URL}/api/worker/runtime_status`, { signal }).then(parseResponse);
+        if (!signal.aborted) setSystemResources(payload?.data?.system_resources || null);
       } catch {
-        if (active) setSystemResources(null);
+        if (!signal.aborted) setSystemResources(null);
+      } finally {
+        if (!signal.aborted) {
+          pending = undefined;
+          timer = window.setTimeout(loadSystemResources, 5000);
+        }
       }
     };
-    void loadSystemResources();
-    const timer = window.setInterval(() => void loadSystemResources(), 5000);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
+    const stop = () => {
+      window.clearTimeout(timer);
+      pending?.abort();
+      pending = undefined;
     };
-  }, [advancedMode]);
+    const sync = () => {
+      stop();
+      if (!document.hidden) void loadSystemResources();
+    };
+    sync();
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      document.removeEventListener('visibilitychange', sync);
+      stop();
+    };
+  }, [advancedMode, visible]);
 
   const chooseProject = (path: string) => {
+    if (path === selectedPath.current) return;
+    selectedPath.current = path;
+    workspaceRequest.current?.abort();
     setWorkspace(null);
+    setLoading(Boolean(path));
     setAdvancedMode(false);
     setProjectPath(path);
     writeProjectWorkspaceFolder(path);
@@ -399,17 +443,12 @@ const ProjectWorkspace: React.FC = () => {
           <Typography.Text type="secondary">Choose a project and continue the work.</Typography.Text>
         </div>
         <Space wrap>
-          <Select
+          <ProjectPicker
             className="project-picker"
             value={projectPath || undefined}
             placeholder="Choose a project"
             options={projectOptions}
             loading={projectsLoading}
-            showSearch
-            optionFilterProp="label"
-            optionRender={(option) => String(option.label || '')}
-            notFoundContent={projectsLoading ? <Spin size="small" /> : 'No projects found'}
-            suffixIcon={<FolderOpenOutlined />}
             onChange={chooseProject}
           />
           <Button
@@ -426,7 +465,19 @@ const ProjectWorkspace: React.FC = () => {
 
       {!projectPath.trim() ? (
         <Card className="project-empty-card">
-          <Empty description="Choose a project to begin." />
+          <div className="project-welcome">
+            <div className="project-intro-icon"><FolderOpenOutlined /></div>
+            <h2>{projectOptions.length ? 'Choose a project to begin' : 'Start with a project folder'}</h2>
+            <p>{projectOptions.length
+              ? 'Use the picker above to find your project, then choose Work on project.'
+              : 'Create a folder in Files and add your data. Return here to choose the folder and open your workspace.'}</p>
+            <Space wrap>
+              <Button type="primary" icon={<PlayCircleOutlined />} onClick={() => showTour('project')}>
+                Watch the project tour
+              </Button>
+              <Button onClick={() => showTour('model')}>Connect a model</Button>
+            </Space>
+          </div>
         </Card>
       ) : loading && !workspace ? (
         <div className="project-workspace-loading"><Spin size="large" /></div>
@@ -515,7 +566,11 @@ const ProjectWorkspace: React.FC = () => {
             </Card>
           </div>
         </>
-      ) : null}
+      ) : <Card className="project-empty-card">
+        <Empty description="Could not open this project. Check its folder, or choose another project.">
+          <Button onClick={() => void refresh()} icon={<ReloadOutlined />}>Try again</Button>
+        </Empty>
+      </Card>}
 
       <Modal
         title="Project definition"
@@ -539,4 +594,4 @@ const ProjectWorkspace: React.FC = () => {
   );
 };
 
-export default ProjectWorkspace;
+export default React.memo(ProjectWorkspace);

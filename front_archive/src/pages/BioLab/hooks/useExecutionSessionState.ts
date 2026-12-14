@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Dispatch, SetStateAction, MutableRefObject } from 'react';
 import type { ExecutionSessionDetails, ExecutionSessionSummary, WorkerScopeRef } from '../BioLabTypes';
 import { executionSessionWorkerIdentity } from '../WorkerChatStateUtils';
+import { SessionReads } from '../SessionReads';
 import {
   mergeExecutionSessionSnapshots,
   normalizeExecutionSessionDetails,
@@ -26,7 +27,7 @@ interface UseExecutionSessionStateResult {
   resetExecutionSessionState: () => void;
   applyWorkerExecutionSession: (workerLike: any, rawSummary: any) => void;
   applyWorkerExecutionSessionDetails: (workerLike: any, rawDetails: any) => void;
-  fetchWorkerExecutionSessionDetails: (workerLike: any) => Promise<any>;
+  fetchWorkerExecutionSessionDetails: (workerLike: any, actionId?: string) => Promise<any>;
 }
 
 export function useExecutionSessionState({
@@ -38,7 +39,8 @@ export function useExecutionSessionState({
 }: UseExecutionSessionStateOptions): UseExecutionSessionStateResult {
   const [workerExecutionSessions, setWorkerExecutionSessions] = useState<Record<string, ExecutionSessionSummary | null>>({});
   const [workerExecutionSessionDetails, setWorkerExecutionSessionDetails] = useState<Record<string, ExecutionSessionDetails | null>>({});
-  const workerExecutionSessionInspectInFlightRef = useRef<Record<string, boolean>>({});
+  const [reads] = useState(() => new SessionReads());
+  useEffect(() => () => reads.cancel(), [reads, currentFolder]);
   const workerExecutionSessionsRef = useRef<Record<string, ExecutionSessionSummary | null>>({});
   const workerExecutionSessionDetailsRef = useRef<Record<string, ExecutionSessionDetails | null>>({});
 
@@ -53,8 +55,8 @@ export function useExecutionSessionState({
   const resetExecutionSessionState = useCallback(() => {
     setWorkerExecutionSessions({});
     setWorkerExecutionSessionDetails({});
-    workerExecutionSessionInspectInFlightRef.current = {};
-  }, []);
+    reads.cancel();
+  }, [reads]);
 
   const resolveExecutionSessionWorkerRef = useCallback((workerLike: any, rawSession?: any): WorkerScopeRef | null => {
     return executionSessionWorkerIdentity(workerLike, rawSession) || toWorkerScopeRef(workerLike);
@@ -142,60 +144,66 @@ export function useExecutionSessionState({
     migrateExecutionSessionScope(sourceScopeKey, workerRef, asSummary, normalized);
   }, [migrateExecutionSessionScope, resolveExecutionSessionWorkerRef]);
 
-  const fetchWorkerExecutionSessionDetails = useCallback(async (workerLike: any) => {
+  const fetchWorkerExecutionSessionDetails = useCallback(async (workerLike: any, actionId = '') => {
     const workerRef = toWorkerScopeRef(workerLike);
     if (!workerRef?.scopeKey || !currentFolder) return null;
-    if (workerExecutionSessionInspectInFlightRef.current[workerRef.scopeKey]) {
-      return null;
-    }
-    workerExecutionSessionInspectInFlightRef.current[workerRef.scopeKey] = true;
-    const params = new URLSearchParams({
-      folder: currentFolder,
-      worker_type: workerRef.workerType,
-    });
-    if (workerRef.workerName) params.set('worker_name', workerRef.workerName);
-    if (workerRef.rosterEntryId) params.set('roster_entry_id', workerRef.rosterEntryId);
-    if (workerRef.workerId && workerRef.workerId > 0) params.set('worker_id', String(workerRef.workerId));
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 20000);
-    try {
-      const res = await fetch(`${apiBaseUrl}/api/worker/execution-session/actions?${params.toString()}`, { signal: controller.signal });
-      if (!res.ok) {
-        if (res.status === 404) {
-          setWorkerExecutionSessions((prev) => {
-            const next = { ...prev };
-            delete next[workerRef.scopeKey];
-            return next;
-          });
-          setWorkerExecutionSessionDetails((prev) => {
-            const next = { ...prev };
-            delete next[workerRef.scopeKey];
-            return next;
-          });
-          return null;
+    return reads.request(workerRef.scopeKey, JSON.stringify([currentFolder, actionId]), async signal => {
+      const params = new URLSearchParams({
+        folder: currentFolder,
+        worker_type: workerRef.workerType,
+      });
+      if (actionId) {
+        params.set('view', 'selected');
+        params.set('action_id', actionId);
+      }
+      if (workerRef.workerName) params.set('worker_name', workerRef.workerName);
+      if (workerRef.rosterEntryId) params.set('roster_entry_id', workerRef.rosterEntryId);
+      if (workerRef.workerId && workerRef.workerId > 0) params.set('worker_id', String(workerRef.workerId));
+      const controller = new AbortController();
+      const cancel = () => controller.abort();
+      signal.addEventListener('abort', cancel, { once: true });
+      const timeout = window.setTimeout(() => controller.abort(), 20000);
+      try {
+        const res = await fetch(`${apiBaseUrl}/api/worker/execution-session/actions?${params.toString()}`, { signal: controller.signal });
+        signal.throwIfAborted();
+        if (!res.ok) {
+          if (res.status === 404) {
+            setWorkerExecutionSessions((prev) => {
+              const next = { ...prev };
+              delete next[workerRef.scopeKey];
+              return next;
+            });
+            setWorkerExecutionSessionDetails((prev) => {
+              const next = { ...prev };
+              delete next[workerRef.scopeKey];
+              return next;
+            });
+            return null;
+          }
+          throw new Error(`Failed to load Action Session (${res.status}).`);
         }
-        throw new Error(`Failed to load Action Session (${res.status}).`);
+        const json = await res.json();
+        signal.throwIfAborted();
+        if (Number(json?.code || 0) !== 200) {
+          throw new Error(String(json?.msg || 'Failed to load Action Session.'));
+        }
+        const data = json?.data || null;
+        if (data?.execution_session) {
+          applyWorkerExecutionSessionDetails({
+            sourceScopeKey: workerRef.scopeKey,
+            workerType: workerRef.workerType,
+            workerId: Number(data?.worker_id || workerRef.workerId || 0) || undefined,
+            rosterEntryId: String(data?.roster_entry_id || workerRef.rosterEntryId || '').trim() || undefined,
+            workerName: String(data?.worker_name || workerRef.workerName || '').trim() || undefined,
+          }, data.execution_session);
+        }
+        return data;
+      } finally {
+        window.clearTimeout(timeout);
+        signal.removeEventListener('abort', cancel);
       }
-      const json = await res.json();
-      if (Number(json?.code || 0) !== 200) {
-        throw new Error(String(json?.msg || 'Failed to load Action Session.'));
-      }
-      const data = json?.data || null;
-      if (data?.execution_session) {
-        applyWorkerExecutionSessionDetails({
-          sourceScopeKey: workerRef.scopeKey,
-          workerType: workerRef.workerType,
-          workerId: Number(data?.worker_id || workerRef.workerId || 0) || undefined,
-          rosterEntryId: String(data?.roster_entry_id || workerRef.rosterEntryId || '').trim() || undefined,
-          workerName: String(data?.worker_name || workerRef.workerName || '').trim() || undefined,
-        }, data.execution_session);
-      }
-      return data;
-    } finally {
-      window.clearTimeout(timeout);
-      delete workerExecutionSessionInspectInFlightRef.current[workerRef.scopeKey];
-    }
-  }, [apiBaseUrl, applyWorkerExecutionSessionDetails, currentFolder, toWorkerScopeRef]);
+    });
+  }, [apiBaseUrl, applyWorkerExecutionSessionDetails, currentFolder, reads, toWorkerScopeRef]);
 
   return {
     workerExecutionSessions,

@@ -52,6 +52,7 @@ export function useExecutionSessionActions({
       if (!options?.silent) message.success('Action Session refreshed.');
       return data;
     } catch (err: unknown) {
+      if (err instanceof Error && err.name === 'AbortError') return null;
       if (!options?.silent) message.error(getErrorMessage(err));
       return null;
     } finally {

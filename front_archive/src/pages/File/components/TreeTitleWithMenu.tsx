@@ -10,6 +10,7 @@ import {
   DeleteOutlined,
   FileAddOutlined,
   FolderAddOutlined,
+  ReloadOutlined,
 } from "@ant-design/icons";
 import UploadFile from "../../../components/UploadFile";
 import RenameEntryButton from './RenameEntryButton';
@@ -29,6 +30,8 @@ const MODAL_TITLE: Record<IconType, string> = {
 interface ITreeTitleWithMenuProps {
   treeData: TreeDataNode;
   refreshFileList: () => Promise<void> | void;
+  refreshContents: () => Promise<void>;
+  failed: boolean;
   handleDropUpload?: (files: File[], targetPath: string) => Promise<void> | void;
 }
 
@@ -39,6 +42,8 @@ interface IUploadFileMethods {
 const TreeTitleWithMenu = ({
   treeData,
   refreshFileList,
+  refreshContents,
+  failed,
   handleDropUpload,
 }: ITreeTitleWithMenuProps) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -87,7 +92,8 @@ const TreeTitleWithMenu = ({
 
     setIsModalOpen(false);
     clearModalState();
-    await refreshFileList();
+    if (editType === IconType.DELETE) await refreshFileList();
+    else await refreshContents();
   };
 
   const handleCancel = () => {
@@ -146,7 +152,15 @@ const TreeTitleWithMenu = ({
           {nodeTitle}
         </span>
 
+        {failed && <Button size="small" type="link" danger onClick={e => {
+          e.stopPropagation();
+          void refreshContents();
+        }}>Retry</Button>}
         <span className="file-tree-node__actions" onClick={(e) => e.stopPropagation()}>
+          <Tooltip title="Refresh folder">
+            <Button type="text" size="small" className="file-tree-action-btn" aria-label="Refresh folder"
+              icon={<ReloadOutlined />} onClick={refreshContents} />
+          </Tooltip>
           <RenameEntryButton path={nodePath} name={nodeTitle} onChanged={refreshFileList} />
           <Tooltip title="Upload File">
             <Button

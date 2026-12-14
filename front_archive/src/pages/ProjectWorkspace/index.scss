@@ -29,9 +29,28 @@
 
 .project-workspace-loading,
 .project-empty-card {
-  min-height: 420px;
+  min-height: min(420px, 58vh);
   display: grid;
   place-items: center;
+}
+
+.project-welcome {
+  text-align: center;
+  max-width: 440px;
+  .project-intro-icon {
+    display: grid;
+    place-items: center;
+    width: 64px;
+    height: 64px;
+    margin: 0 auto;
+    border-radius: 20px;
+    background: #eaf2ff;
+    font-size: 30px;
+    color: #2458c5;
+  }
+  h2 { margin: 18px 0 6px; color: #14213d; font-size: 23px; }
+  p { margin: 0 0 22px; color: #50647e; font-size: 15px; line-height: 1.65; }
+  .ant-space { justify-content: center; }
 }
 
 .project-hero-card {
@@ -126,7 +145,7 @@
   }
 
   .project-picker {
-    width: min(100%, 520px);
+    width: min(72vw, 420px);
   }
 }
 

@@ -1,90 +1,41 @@
-import React, { CSSProperties, useEffect, useRef } from 'react';
-// @ts-ignore
-import SyntaxHighlighter from "react-syntax-highlighter";
-// @ts-ignore
-import { github as codeStyle } from "react-syntax-highlighter/dist/esm/styles/hljs";
-import Clipboard from 'clipboard';
-import { Button, CollapseProps, message, Popconfirm, theme, Collapse } from "antd";
-import "./index.scss"
-import classNames from "classnames";
-import { CaretRightOutlined } from "@ant-design/icons";
+import React, { lazy, Suspense } from 'react';
+import { Button, Collapse, message } from 'antd';
+import { CopyOutlined } from '@ant-design/icons';
+import { copyText } from '../../utils/copyText';
+import './index.scss';
 
-
-interface ICodeBlockProps {
-  language: string,
-  code: string,
-  codeStyle?: string
-  headerText?: string,
-  defaultExpand?: boolean
+function PlainCode({ code }: { code: string; language?: string }) {
+  return <pre>{code}</pre>;
 }
 
-export default function CodeBlock(props: ICodeBlockProps) {
+// Load language grammars only when an actual code panel is expanded.
+const HighlightedCode = lazy(() => import('./HighlightedCode').catch(() => ({ default: PlainCode })));
 
-  const { token } = theme.useToken();
+interface Props {
+  language: string;
+  code: string;
+  headerText?: string;
+}
 
-  const panelStyle: React.CSSProperties = {
-    marginBottom: 24,
-    background: token.colorFillAlter,
-    borderRadius: token.borderRadiusLG,
-    border: 'none',
-  };
-
-  const copyCode = () => {
-    const clipboard = new Clipboard('.copy-button', {
-      text: () => props?.code || "",
-    });
-    clipboard.on('success', (e) => {
-      message.destroy()
-      message.success("Code copied successfully")
-      e.clearSelection();
-    });
-    clipboard.on('error', (e) => {
-      message.destroy()
-      message.error("Failed to copy code, please try again later" + e)
-    });
-  };
-
-  const children = (
-    <>
-      <SyntaxHighlighter
-        children={props?.code}
-        language={props?.language || "python"}
-        style={props?.codeStyle || {...codeStyle, fontSize: "0.12rem"}}
-      />
-      <Button
-        type={"link"} size={"small"}
-        className={classNames("copy-button", "copy-button-style")}
-        onClick={copyCode}
-        style={{color: "grey"}}
-      >
-        Copy Code
-      </Button>
-    </>
-  )
-
-  const getItems: (panelStyle: CSSProperties) => CollapseProps['items'] = (panelStyle) => [
-    {
-      key: '1',
-      label: props?.headerText || props?.language || "View Code",
-      children: children,
-      style: panelStyle,
+export default function CodeBlock({ language, code, headerText }: Props) {
+  if (!code) return null;
+  const copy = async () => {
+    try {
+      await copyText(code);
+      message.success('Code copied');
+    } catch {
+      message.error('Could not copy code. Select the text to copy it manually.');
     }
-  ];
-
-  return (
-    props?.code ?
-      ( // @ts-ignore
-        <div className={"code-block-container"}>
-        <Collapse
-          bordered={false}
-          expandIcon={({ isActive }) => <CaretRightOutlined rotate={isActive ? 90 : 0} />}
-          style={{ background: token.colorBgContainer }}
-          items={getItems(panelStyle)}
-          defaultActiveKey={props?.defaultExpand ? '1' : '0'}
-        />
-        </div>
-        )
-      :
-      <></>
-  );
+  };
+  return <Collapse size="small" className="code-block-container" items={[{
+    key: 'code',
+    label: headerText || language || 'View code',
+    extra: <Button type="text" size="small" icon={<CopyOutlined />} onClick={event => {
+      event.stopPropagation();
+      void copy();
+    }}>Copy code</Button>,
+    children: <Suspense fallback={<PlainCode code={code} />}>
+      <HighlightedCode code={code} language={language} />
+    </Suspense>,
+  }]} />;
 }

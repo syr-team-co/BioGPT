@@ -1,6 +1,8 @@
 """Small SQL read models. Full traces/contracts are loaded only on explicit zoom."""
 
-from sqlalchemy import select, func
+from dataclasses import dataclass
+
+from sqlalchemy import select, func, tuple_
 
 from . import schema as db
 
@@ -24,9 +26,10 @@ RUN_FIELDS = (
 )
 
 
-def run_index(conn, project_id):
+def run_index(conn, project_id, *, summary_only=False):
+    fields = [key for key in RUN_FIELDS if not summary_only or key not in {"input_refs", "contract_ref"}]
     rows = conn.execute(
-        select(*[db.entities.c.payload[k].label(k) for k in RUN_FIELDS])
+        select(*[db.entities.c.payload[k].label(k) for k in fields])
         .where(
             db.entities.c.project_id == project_id,
             db.entities.c.entity_type == "execution_run",
@@ -39,6 +42,142 @@ def run_index(conn, project_id):
 
 def run_summary(run):
     return {k: v for k, v in run.items() if k not in {"input_refs", "contract_ref"}}
+
+
+def revision_key(ref):
+    return ref["entity_id"], int(ref["revision"])
+
+
+def pinned_payloads(conn, project_id, kind, refs, *, fields=None):
+    """Only exact (id, revision) pairs in this snapshot. Never fall back to latest."""
+    keys = list({revision_key(ref) for ref in refs if ref})
+    v = db.versions.c
+    columns = [v.payload[k].label(k) for k in fields] if fields else [v.payload]
+    result = {}
+    # Two parameters per key. Also works with older SQLite parameter limits.
+    for i in range(0, len(keys), 400):
+        rows = conn.execute(select(v.entity_id, v.revision, *columns).where(
+            v.project_id == project_id, v.entity_type == kind,
+            tuple_(v.entity_id, v.revision).in_(keys[i:i + 400]),
+        )).mappings()
+        for row in rows:
+            result[row["entity_id"], row["revision"]] = (
+                {k: row[k] for k in fields} if fields else row["payload"]
+            )
+    return result
+
+
+def current_payloads(conn, project_id, kind, ids):
+    """Batch the same current-row lookups as HiResStore._entity, including tombstones."""
+    keys = list(set(ids))
+    e = db.entities.c
+    result = {}
+    for i in range(0, len(keys), 400):
+        result.update(conn.execute(select(e.entity_id, e.payload).where(
+            e.project_id == project_id, e.entity_type == kind,
+            e.entity_id.in_(keys[i:i + 400]),
+        )).all())
+    return result
+
+
+@dataclass(frozen=True)
+class CardSnapshot:
+    """Transient inputs for rendering a set of task cards in one read transaction."""
+
+    legacy: dict
+    plans: dict
+    current_runs: dict
+    contracts: dict
+    result_paths: dict
+
+    @classmethod
+    def load(cls, conn, project_id, task_rows, result_paths=None):
+        active = {aid: row["payload"] for aid, row in task_rows.items() if not row["deleted"]}
+        if result_paths is None:
+            # Session reads don't have the canvas artifact index. Fetch only
+            # published paths explicitly referenced by these cards.
+            ids = list({key for task in active.values()
+                        for key in task.get("current_result_artifact_ids") or []})
+            result_paths = {}
+            e = db.entities.c
+            for i in range(0, len(ids), 400):
+                for row in conn.execute(select(e.entity_id, e.payload["path"].as_string(),
+                                               e.payload["archived"], e.payload["staged"]).where(
+                    e.project_id == project_id, e.entity_type == "artifact", e.deleted.is_(False),
+                    e.entity_id.in_(ids[i:i + 400]), e.payload["availability"].as_string() == "available",
+                )):
+                    if not row[2] and not row[3]:
+                        result_paths[row[0]] = row[1]
+        legacy = current_payloads(conn, project_id, "task_bundle", active)
+        plans = pinned_payloads(conn, project_id, "task_plan",
+                                (task.get("plan_ref") for task in active.values()))
+        current_runs = current_payloads(conn, project_id, "execution_run", (
+            aid + ":" + task["execution_run_id"] for aid, task in active.items()
+            if task.get("execution_run_id")
+        ))
+        contracts = pinned_payloads(conn, project_id, "execution_contract", (
+            run.get("contract_ref") for run in current_runs.values()
+            if run.get("status") != "awaiting_confirmation"
+        ), fields=("plan", "plan_version", "delivery_version"))
+        return cls(legacy, plans, current_runs, contracts, result_paths)
+
+
+def session_lifecycle(conn, project_id, session_id):
+    """All siblings affect resource controls, but their plans and traces don't."""
+    tasks = db.entities.alias("session_tasks")
+    runs = db.entities.alias("session_runs")
+    t, r = tasks.c, runs.c
+    rid = t.payload["execution_run_id"].as_string()
+    query = select(
+        t.entity_id, rid, t.payload["status"].as_string(), t.payload["runtime_active"],
+        r.payload["status"].as_string(), r.payload["runtime_active"],
+    ).select_from(tasks.outerjoin(runs, (
+        (r.project_id == t.project_id) & (r.entity_type == "execution_run") &
+        (r.entity_id == t.entity_id + ":" + rid)
+    ))).where(
+        t.project_id == project_id, t.entity_type == "task", t.deleted.is_(False),
+        t.payload["execution_session_id"].as_string() == session_id,
+    ).order_by(t.display_id)
+    return [
+        {"action_id": aid, "execution_run_id": run_id,
+         "status": run_status if run_status is not None else status,
+         "runtime_active": run_active if run_active is not None else active}
+        for aid, run_id, status, active, run_status, run_active in conn.execute(query)
+    ]
+
+
+def attach_session_history(conn, project_id, actions):
+    """Fetch summaries and current receipts in batches, preserving per-Run ordering."""
+    e = db.entities.c
+    c = db.tool_calls.c
+    by_id = {a["action_id"]: a for a in actions}
+    ids = list(by_id)
+    current = {a["execution_run_id"]: a for a in actions if a.get("execution_run_id")}
+    fields = [k for k in RUN_FIELDS if k not in {"input_refs", "contract_ref"}]
+    for action in actions:
+        action["run_history"] = []
+        action["tool_calls"] = []
+    for i in range(0, len(ids), 400):
+        query = select(*(e.payload[k].label(k) for k in fields),
+                       e.payload["tool_calls"].label("legacy_calls")).where(
+            e.project_id == project_id, e.entity_type == "execution_run", e.deleted.is_(False),
+            e.payload["action_id"].as_string().in_(ids[i:i + 400]),
+        ).order_by(e.updated_at)
+        for row in conn.execute(query).mappings():
+            action = by_id[row["action_id"]]
+            action["run_history"].append({key: row[key] for key in fields})
+            if action.get("execution_run_id") == row["execution_run_id"]:
+                action["tool_calls"] = row["legacy_calls"] or []
+    # Native receipts take precedence over the legacy embedded list.
+    native = {}
+    run_ids = list(current)
+    for i in range(0, len(run_ids), 400):
+        for run_id, payload in conn.execute(select(c.run_id, c.payload).where(
+            c.project_id == project_id, c.run_id.in_(run_ids[i:i + 400]),
+        ).order_by(c.run_id, c.sequence)):
+            native.setdefault(run_id, []).append(payload)
+    for run_id, calls in native.items():
+        current[run_id]["tool_calls"] = calls
 
 
 def call_activity_index(conn, project_id, run_ids):
@@ -86,7 +225,7 @@ def task_updates(bound):
         by_run = {(r["action_id"], r["execution_run_id"]): r for r in runs}
         available = set(
             conn.execute(
-                select(db.entities.c.payload["producer_execution_run_id"].as_string()).where(
+                select(db.entities.c.payload["producer_execution_run_id"].as_string()).distinct().where(
                     db.entities.c.project_id == bound.project_id,
                     db.entities.c.entity_type == "artifact",
                     db.entities.c.deleted.is_(False),
@@ -102,39 +241,37 @@ def task_updates(bound):
             and r["action_id"] in tasks
         }
 
-        def sources(run, seen=None):
-            seen = set() if seen is None else seen
-            key = run["action_id"], run["execution_run_id"]
-            if key in seen:
-                return set()
-            seen.add(key)
-            refs = run.get("input_refs") or []
-            ref = run.get("contract_ref")
-            if ref:
-                contract = bound.store._entity(
-                    conn,
-                    bound.project_id,
-                    "execution_contract",
-                    ref["entity_id"],
-                    revision=ref["revision"],
-                )
-                refs = (contract or {}).get("payload", {}).get("input_refs", refs)
-            result = set()
-            for item in refs:
-                source = item.get("producer_action_id"), item.get("producer_execution_run_id")
-                if not all(source):
-                    continue  # Unknown is not silently replaced with latest.
-                if source[0] == key[0] and source in by_run:
-                    result.update(sources(by_run[source], seen))
-                elif source[0] != key[0]:
-                    result.add(source)
-            return result
+        # Follow only same-task revision chains reachable from a delivered Run.
+        # Batch across tasks at each depth, without loading historical plans or traces.
+        sources = {aid: set() for aid in latest}
+        pending = {(aid, run["execution_run_id"]) for aid, run in latest.items()}
+        seen = set()
+        while pending:
+            batch = pending
+            seen.update(batch)
+            pending = set()
+            contracts = pinned_payloads(conn, bound.project_id, "execution_contract",
+                (by_run[key].get("contract_ref") for key in batch), fields=("input_refs",))
+            for key in batch:
+                run = by_run[key]
+                ref = run.get("contract_ref")
+                refs = contracts.get(revision_key(ref), {}).get("input_refs") if ref else None
+                if refs is None:
+                    refs = run.get("input_refs") or []
+                for item in refs:
+                    source = item.get("producer_action_id"), item.get("producer_execution_run_id")
+                    if not all(source):
+                        continue  # Unknown is not silently replaced with latest.
+                    if source[0] != key[0]:
+                        sources[key[0]].add(source)
+                    elif source in by_run and source not in seen:
+                        pending.add(source)
 
         result = {}
         for aid, row in tasks.items():
             action = row["payload"]
             delivered = latest.get(aid)
-            consumed = sources(delivered) if delivered else set()
+            consumed = sources.get(aid, set())
             candidates = []
             for producer in sorted({key[0] for key in consumed}):
                 candidate = latest.get(producer)

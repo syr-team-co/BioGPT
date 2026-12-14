@@ -155,6 +155,7 @@ export type FileItem = {
   name: string;
   path: string;
   isFile: boolean;
+  collection?: string;
   // isWorkDir: boolean;
   dirList: FileItem[];
 };

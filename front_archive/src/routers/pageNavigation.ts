@@ -10,7 +10,7 @@ export const SPECIALIST_HUB = {
 } as const;
 
 const ROUTE_PATHS = [RESEARCH_WORKSPACE.path, TASK_STUDIO.path, '/specialists', '/runtime', '/automation', '/artifacts', '/settings', '/error'];
-const LEGACY_PATHS: Record<string, string> = {
+export const LEGACY_PATHS: Record<string, string> = {
   '/': RESEARCH_WORKSPACE.path,
   '/projects': RESEARCH_WORKSPACE.path,
   '/biolab': RESEARCH_WORKSPACE.path,

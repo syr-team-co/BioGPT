@@ -1,5 +1,6 @@
 """Pure SQL projections for the existing cards/canvas; reads never repair state."""
 
+from collections import defaultdict
 from copy import deepcopy
 
 from sqlalchemy import select
@@ -8,7 +9,7 @@ from . import schema as db
 from .events import Actor
 from .query import public_data
 from .store import MapCoreConflict, fingerprint
-from .read_models import run_index, run_summary, call_activity_index
+from .read_models import CardSnapshot, run_index, call_activity_index
 
 
 def presentation(plan):
@@ -85,6 +86,11 @@ def session_list(bound):
     return [bound.tasks().session_view(sid) for sid in ids]
 
 
+def task_summary(action):
+    digest = action.get("result_digest") or {}
+    return digest.get("direct_answer") or digest.get("conclusion") or action.get("summary", "")
+
+
 def project_flow(bound):
     tasks = bound.tasks()
     with bound.store.read_snapshot() as conn:
@@ -93,9 +99,7 @@ def project_flow(bound):
             conn.execute(
                 select(db.entities).where(
                     db.entities.c.project_id == bound.project_id,
-                    db.entities.c.entity_type.in_(
-                        ["task", "execution_session", "artifact", "workspace_view"]
-                    ),
+                    db.entities.c.entity_type.in_(["task", "execution_session", "workspace_view"]),
                 )
             ).mappings()
         )
@@ -109,20 +113,30 @@ def project_flow(bound):
         )
         layout = (layout_row or {}).get("payload", {})
         task_rows = {r["entity_id"]: r for r in records if r["entity_type"] == "task"}
-        runs = run_index(conn, bound.project_id)
+        sessions = {r["entity_id"]: r["payload"] for r in records if r["entity_type"] == "execution_session"}
+        runs = run_index(conn, bound.project_id, summary_only=True)
         activity = call_activity_index(conn, bound.project_id,
             [r["payload"].get("execution_run_id") for r in task_rows.values() if not r["deleted"]])
 
+        roots = {}
+
         def canonical(aid):
             seen = set()
+            root = None
             while aid in task_rows and aid not in seen:
+                if aid in roots:
+                    root = roots[aid]
+                    break
                 seen.add(aid)
                 row = task_rows[aid]
                 if row["payload"].get("merged_into_action_id"):
                     aid = row["payload"]["merged_into_action_id"]
                 else:
-                    return None if row["deleted"] else aid
-            return None
+                    root = None if row["deleted"] else aid
+                    break
+            for member in seen:
+                roots[member] = root
+            return root
 
         edges, baseline_edges = set(), set()
         for edge in conn.execute(
@@ -133,6 +147,33 @@ def project_flow(bound):
                 edges.add((source, target))
                 if edge["baseline"]:
                     baseline_edges.add((source, target))
+        history = defaultdict(list)
+        for run in runs:
+            if root := canonical(run.get("action_id")):
+                history[root].append(run)
+        outputs = defaultdict(list)
+        result_paths = {}
+        e = db.entities.c
+        for artifact in conn.execute(select(
+            e.entity_id, e.payload["path"].as_string().label("path"),
+            e.payload["producer_action_id"].as_string().label("producer"),
+            e.payload["archived"].label("archived"), e.payload["staged"].label("staged"),
+        ).where(
+            e.project_id == bound.project_id, e.entity_type == "artifact", e.deleted.is_(False),
+            e.payload["availability"].as_string() == "available",
+        )).mappings():
+            if root := canonical(artifact["producer"]):
+                outputs[root].append(artifact["path"])
+            if not artifact["archived"] and not artifact["staged"]:
+                result_paths[artifact["entity_id"]] = artifact["path"]
+
+        cards = CardSnapshot.load(conn, bound.project_id, task_rows, result_paths)
+        ordered_edges = sorted(edges)
+        inputs, baseline_inputs = defaultdict(list), defaultdict(list)
+        for source, target in ordered_edges:
+            inputs[target].append(source)
+            if (source, target) in baseline_edges:
+                baseline_inputs[target].append(source)
         nodes = []
         statuses = {
             "awaiting_confirmation": "proposed",
@@ -148,27 +189,11 @@ def project_flow(bound):
         for aid, row in sorted(task_rows.items(), key=lambda x: x[1]["display_id"]):
             if row["deleted"]:
                 continue
-            state, action = tasks._view(conn, row)
+            state, action = tasks._view(conn, row, cards=cards)
             for field in ("tool_calls", "run_history", "runtime_events", "events", "logs"):
                 action.pop(field, None)
-            session = next(
-                (
-                    r["payload"]
-                    for r in records
-                    if r["entity_type"] == "execution_session"
-                    and r["entity_id"] == state["session_id"]
-                ),
-                {},
-            )
+            session = sessions.get(state["session_id"], {})
             owner = {**(session.get("metadata") or {}), **action}
-            outputs = [
-                r["payload"]["path"]
-                for r in records
-                if r["entity_type"] == "artifact"
-                and not r["deleted"]
-                and r["payload"].get("availability") == "available"
-                and canonical(r["payload"].get("producer_action_id")) == aid
-            ]
             node = {
                 **action,
                 "id": aid,
@@ -181,12 +206,10 @@ def project_flow(bound):
                 "activity": activity.get(action.get("execution_run_id")),
                 "execution_session_id": state["session_id"],
                 "inputs": action.get("inputs", []),
-                "outputs": outputs,
-                "dependencies": sorted(s for s, t in edges if t == aid),
-                "input_refs": [{"producer_action_id": s} for s, t in sorted(edges) if t == aid],
-                "graph_baseline": {
-                    "dependencies": sorted(s for s, t in baseline_edges if t == aid)
-                },
+                "outputs": outputs[aid],
+                "dependencies": inputs[aid],
+                "input_refs": [{"producer_action_id": s} for s in inputs[aid]],
+                "graph_baseline": {"dependencies": baseline_inputs[aid]},
                 "selected_worker_id": owner.get("worker_id"),
                 "selected_worker_name": owner.get("worker_name"),
                 "selected_roster_entry_id": owner.get("roster_entry_id"),
@@ -194,12 +217,8 @@ def project_flow(bound):
                 "specialist_instance_id": row["owner_id"],
                 "label": action.get("title"),
                 "step_name": action.get("title"),
-                "summary": (action.get("result_digest") or {}).get("direct_answer")
-                or (action.get("result_digest") or {}).get("conclusion")
-                or action.get("summary", ""),
-                "run_history": [
-                    run_summary(r) for r in runs if canonical(r.get("action_id")) == aid
-                ],
+                "summary": task_summary(action),
+                "run_history": history[aid],
             }
             if aid in layout.get("positions", {}):
                 node["position"] = deepcopy(layout["positions"][aid])
@@ -211,7 +230,7 @@ def project_flow(bound):
                 "project_id": bound.project_id,
                 "project_name": layout.get("project_name") or project["name"],
                 "nodes": nodes,
-                "edges": [{"source": s, "target": t} for s, t in sorted(edges)],
+                "edges": [{"source": s, "target": t} for s, t in ordered_edges],
                 "team_roster": layout.get("team_roster", []),
                 "layout": layout.get("layout", {}),
                 "map_revision": project["head_seq"],

@@ -99,17 +99,26 @@ const ProjectFilesFloatPanel = ({
   const [expandedKeys, setExpandedKeys] = useState<string[]>([]);
   const expanded = useRef<string[]>([]);
   const generation = useRef(0);
+  const directoryRequest = useRef<AbortController>();
+  const body = useRef<HTMLDivElement>(null);
+  const [treeHeight, setTreeHeight] = useState(400);
+  useEffect(() => {
+    if (!open || !body.current) return;
+    const observer = new ResizeObserver(([entry]) => setTreeHeight(Math.max(1, Math.floor(entry.contentRect.height))));
+    observer.observe(body.current);
+    return () => observer.disconnect();
+  }, [open]);
   const loadedKeys = useMemo(() => loadedDirectoryKeys(treeData), [treeData]);
   const mountedRoot = '/workspace/project_data';
   const projectName = useMemo(() => (
     String(projectPath || '').replace(/\\/g, '/').split('/').filter(Boolean).pop() || 'Project'
   ), [projectPath]);
 
-  const fetchDirectory = useCallback(async (relativePath = '', verify = false): Promise<ProjectFileNode[]> => {
-    const params = new URLSearchParams({ project_path: projectPath });
+  const fetchDirectory = useCallback(async (relativePath = '', verify = false, signal = directoryRequest.current?.signal): Promise<ProjectFileNode[]> => {
+    const params = new URLSearchParams({ project_path: projectPath, compact: '1' });
     if (relativePath) params.set('relative_path', relativePath);
     if (verify) params.set('verify', '1');
-    const response = await fetch(`${apiBaseUrl}/api/files/project-tree?${params.toString()}`);
+    const response = await fetch(`${apiBaseUrl}/api/files/project-tree?${params.toString()}`, {signal});
     const payload = await response.json().catch(() => null);
     if (!response.ok || payload?.code !== 200) {
       throw new Error(String(payload?.msg || `Failed to load directory (${response.status})`));
@@ -120,10 +129,15 @@ const ProjectFilesFloatPanel = ({
   const refreshRoot = useCallback(async (quiet = false, verify = false) => {
     if (!projectPath) return;
     const request = ++generation.current;
+    directoryRequest.current?.abort();
+    const controller = new AbortController();
+    directoryRequest.current = controller;
     if (!quiet) setLoading(true);
     try {
       const roots = await fetchDirectory('', verify);
-      const tree = await refreshExpandedDirectories(roots, new Set(expanded.current), fetchDirectory);
+      if (controller.signal.aborted) return;
+      const tree = await refreshExpandedDirectories(roots, new Set(expanded.current),
+        path => fetchDirectory(path, false, controller.signal));
       if (request === generation.current) { setTreeData(tree); setError(''); }
     } catch (err) {
       if (request === generation.current) setError(err instanceof Error ? err.message : 'Failed to load project files.');
@@ -164,35 +178,43 @@ const ProjectFilesFloatPanel = ({
 
   useEffect(() => {
     if (open) void refreshRoot(false, true);
-    return () => { ++generation.current; };
+    return () => {
+      ++generation.current;
+      directoryRequest.current?.abort();
+    };
   }, [open, refreshRoot]);
 
   useEffect(() => {
     if (!open) return;
     let disposed = false;
     let inFlight = false;
+    const controller = new AbortController();
     let lastRevision: number | null = null;
     const sync = async () => {
       if (disposed || inFlight || document.visibilityState !== 'visible') return;
       inFlight = true;
       try {
-        const response = await fetch(`${apiBaseUrl}/api/files/project-tree-revision?${new URLSearchParams({ project_path: projectPath })}`);
+        const response = await fetch(`${apiBaseUrl}/api/files/project-tree-revision?${new URLSearchParams({ project_path: projectPath })}`, {signal: controller.signal});
         const payload = await response.json();
-        if (!response.ok || payload.code !== 200) return;
+        if (disposed || !response.ok || payload.code !== 200) return;
         const revision = payload.data?.revision;
         if (typeof revision === 'number' && revision !== lastRevision) {
+          const changed = lastRevision !== null;
           lastRevision = revision;
-          await refreshRoot(true);
+          if (changed) await refreshRoot(true);
         }
       } catch { /* Keep the visible tree when disconnected; explicit refresh can retry. */ }
       finally { inFlight = false; }
     };
+    // Take the revision baseline while opening, not after three seconds
+    // (when a second full refresh would otherwise be triggered).
+    void sync();
     const timer = window.setInterval(() => { void sync(); }, 3000);
     const visible = () => { void sync(); };
     window.addEventListener('focus', visible);
     document.addEventListener('visibilitychange', visible);
     return () => {
-      disposed = true; window.clearInterval(timer);
+      disposed = true; controller.abort(); window.clearInterval(timer);
       window.removeEventListener('focus', visible);
       document.removeEventListener('visibilitychange', visible);
     };
@@ -208,7 +230,8 @@ const ProjectFilesFloatPanel = ({
         setError('');
       }
     } catch (err) {
-      if (request === generation.current) setError(String(err));
+      if (request !== generation.current) return;
+      setError(String(err));
       throw err;
     }
   };
@@ -403,7 +426,7 @@ const ProjectFilesFloatPanel = ({
               />
             </Tooltip>
           </div>
-          <div className="project-files-float-body">
+          <div className="project-files-float-body" ref={body}>
             {error && <div className="project-files-float-error">{error} <Button size="small" onClick={() => void refreshRoot()}>Retry</Button></div>}
             {loading && treeData.length === 0 ? (
               <div className="project-files-float-empty"><Spin size="small" /></div>
@@ -411,6 +434,8 @@ const ProjectFilesFloatPanel = ({
               !error && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="This project folder is empty" />
             ) : (
               <Tree.DirectoryTree
+                height={treeHeight}
+                virtual
                 showIcon
                 blockNode
                 expandAction="doubleClick"

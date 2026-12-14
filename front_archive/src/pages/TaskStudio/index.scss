@@ -2,7 +2,10 @@
   height: 100%; display: flex; flex-direction: column; background: #f7f8fb; color: #273247;
   .studio-header { display: flex; align-items: center; gap: 20px; padding: 16px 24px; background: white; border-bottom: 1px solid #e6eaf1;
     h2 { margin: 0 0 3px; font-size: 21px; } span { font-size: 12px; color: #728097; }
+    flex-wrap: wrap;
+    gap: 10px;
     > .ant-select { width: 260px; margin-left: auto; }
+    .page-tour.ant-btn span { color: inherit; font-size: inherit; }
   }
   .studio-layout { display: grid; grid-template-columns: 230px minmax(300px, 1fr) minmax(310px, 370px); flex: 1; min-height: 0; }
   .studio-sidebar { padding: 16px 12px; overflow: auto; background: #fff; border-right: 1px solid #e6eaf1; h4 { margin: 20px 0 8px; } }

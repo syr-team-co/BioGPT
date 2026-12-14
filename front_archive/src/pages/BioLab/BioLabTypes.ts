@@ -346,6 +346,7 @@ export interface ExecutionRuntimeSlot {
 }
 
 export interface ExecutionSessionSummary {
+  focused?: boolean;
   session_id: string;
   roster_entry_id?: string;
   worker_name?: string;
@@ -484,12 +485,6 @@ export interface ToolCallInfo {
   arguments: Record<string, any>;
   status: "calling" | "done";
   result?: string;
-}
-
-export interface SharePackFileRef {
-  metaSource: string;
-  importPackId?: string;
-  sourceSha256?: string;
 }
 
 export interface Message {

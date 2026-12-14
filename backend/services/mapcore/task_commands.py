@@ -18,6 +18,7 @@ from . import schema as db
 from . import execution_semantics as semantics
 from .planning_dependencies import relative_path, resolve_inputs, sync_links
 from .query import public_data
+from .read_models import CardSnapshot, attach_session_history, revision_key, session_lifecycle
 from .store import MapCoreConflict, canonical, fingerprint, identity, now
 
 
@@ -129,19 +130,26 @@ class TaskCommands:
             raise ValueError("Task is missing, deleted or merged")
         return row
 
-    def _view(self, conn, row):
+    def _view(self, conn, row, *, cards: CardSnapshot | None = None):
         task = deepcopy(row["payload"])
         action_id = row["entity_id"]
-        legacy = self.store._entity(conn, self.project_id, "task_bundle", action_id)
-        fallback = (legacy or {}).get("payload", {})
+        if cards is None:
+            legacy = self.store._entity(conn, self.project_id, "task_bundle", action_id)
+            fallback = (legacy or {}).get("payload", {})
+        else:
+            fallback = cards.legacy.get(action_id, {})
         ref = task.get("plan_ref")
         if ref:
-            plan_row = self.store._entity(
-                conn, self.project_id, "task_plan", ref["entity_id"], revision=ref["revision"]
-            )
-            if not plan_row:
+            if cards is None:
+                plan_row = self.store._entity(
+                    conn, self.project_id, "task_plan", ref["entity_id"], revision=ref["revision"]
+                )
+                plan_payload = (plan_row or {}).get("payload")
+            else:
+                plan_payload = cards.plans.get(revision_key(ref))
+            if plan_payload is None:
                 raise MapCoreConflict("Task plan reference is unavailable")
-            plan = deepcopy(plan_row["payload"]["plan"])
+            plan = deepcopy(plan_payload["plan"])
         else:
             # Migration compatibility: archived SQL source records only. Never
             # read or refresh portable task_card.json in MapCore mode.
@@ -186,8 +194,8 @@ class TaskCommands:
             "execution_run_id": task.get("execution_run_id"),
             "specialist_instance_id": row["owner_id"],
         }
-        if ref and plan_row["payload"].get("execution_context") is not None:
-            state["execution_context"] = deepcopy(plan_row["payload"]["execution_context"])
+        if ref and plan_payload.get("execution_context") is not None:
+            state["execution_context"] = deepcopy(plan_payload["execution_context"])
             summary = semantics.handoff_summary(state["execution_context"])
             if summary:
                 action["handoff_summary"] = summary
@@ -204,14 +212,22 @@ class TaskCommands:
         # Run is authoritative; top-level lifecycle fields are a compatibility
         # projection only, never a second independently editable status.
         if action.get("execution_run_id"):
-            current_run = self.store._entity(conn, self.project_id, "execution_run",
-                action_id + ":" + action["execution_run_id"])
-            if current_run:
+            run_key = action_id + ":" + action["execution_run_id"]
+            if cards is None:
+                current_run = self.store._entity(conn, self.project_id, "execution_run", run_key)
+                run = (current_run or {}).get("payload")
+            else:
+                run = cards.current_runs.get(run_key)
+            if run is not None:
                 # Result headings/inputs refer to the executed Plan, not a newer draft.
-                if current_run["payload"].get("status") != "awaiting_confirmation":
-                    from .run_presentation import frozen_plan
-                    contract = frozen_plan(self.store, conn, self.project_id, current_run["payload"])
-                    frozen = contract.get("plan", {})
+                if run.get("status") != "awaiting_confirmation":
+                    if cards is None:
+                        from .run_presentation import frozen_plan
+                        contract = frozen_plan(self.store, conn, self.project_id, run)
+                    else:
+                        contract_ref = run.get("contract_ref")
+                        contract = cards.contracts.get(revision_key(contract_ref), {}) if contract_ref else {}
+                    frozen = contract.get("plan") or {}
                     for key in ("title", "inputs", "specialist_plan", "operations", "planned_skills", "code_provenance", "execution_semantics", "evidence_sources"):
                         if key in frozen:
                             action[key] = deepcopy(frozen[key])
@@ -221,15 +237,19 @@ class TaskCommands:
                 for key in ("status", "execution_status", "result_status", "runtime_active", "pause_state",
                             "control_version", "pause_requested", "pause_token", "started_at", "finished_at",
                             "checkpoint_ref", "error", "summary", "result_digest", "tool_call_count"):
-                    if key in current_run["payload"]:
-                        action[key] = deepcopy(current_run["payload"][key])
+                    if key in run:
+                        action[key] = deepcopy(run[key])
         if action.get("current_result_artifact_ids"):
-            results = conn.execute(select(db.entities.c.payload).where(
-                db.entities.c.project_id == self.project_id, db.entities.c.entity_type == "artifact",
-                db.entities.c.entity_id.in_(action["current_result_artifact_ids"]), db.entities.c.deleted.is_(False),
-            )).scalars()
-            action["current_result_files"] = sorted({r["path"] for r in results
-                if r.get("availability") == "available" and not r.get("archived") and not r.get("staged")})
+            if cards is None:
+                results = conn.execute(select(db.entities.c.payload).where(
+                    db.entities.c.project_id == self.project_id, db.entities.c.entity_type == "artifact",
+                    db.entities.c.entity_id.in_(action["current_result_artifact_ids"]), db.entities.c.deleted.is_(False),
+                )).scalars()
+                action["current_result_files"] = sorted({r["path"] for r in results
+                    if r.get("availability") == "available" and not r.get("archived") and not r.get("staged")})
+            else:
+                action["current_result_files"] = sorted({cards.result_paths[aid]
+                    for aid in action["current_result_artifact_ids"] if aid in cards.result_paths})
             action["output_files"] = action["current_result_files"]
         if action.get("result_layout") == "task_unit" and action.get("current_result_files"):
             action["output_bundle"] = {"root_path": root, "file_count": len(action["current_result_files"]), "files": []}
@@ -1334,71 +1354,46 @@ class TaskCommands:
             lambda tx, operation: self._apply_proposal(tx, operation, action_id, proposal_id, actor),
         )
 
-    def session_view(self, session_id, *, selected_action_id=""):
+    def session_view(self, session_id, *, selected_action_id="", selected_only=False):
         with self.store.read_snapshot() as conn:
             self._live(conn)
             session = self.store._entity(conn, self.project_id, "execution_session", session_id)
             if not session:
                 raise ValueError("Execution Session not found")
-            rows = (
-                conn.execute(
-                    select(db.entities)
-                    .where(
-                        db.entities.c.project_id == self.project_id,
-                        db.entities.c.entity_type == "task",
-                        db.entities.c.deleted.is_(False),
-                        db.entities.c.payload["execution_session_id"].as_string() == session_id,
-                    )
-                    .order_by(db.entities.c.display_id)
-                )
-                .mappings()
-                .all()
+            if selected_only and not selected_action_id:
+                raise ValueError("A selected task is required")
+            e = db.entities.c
+            in_session = (
+                e.project_id == self.project_id, e.entity_type == "task", e.deleted.is_(False),
+                e.payload["execution_session_id"].as_string() == session_id,
             )
-            actions = [self._view(conn, r)[1] for r in rows]
-            for action in actions:
-                action["run_history"] = [
-                    dict(r["payload"])
-                    for r in conn.execute(
-                        select(db.entities.c.payload)
-                        .where(
-                            db.entities.c.project_id == self.project_id,
-                            db.entities.c.entity_type == "execution_run",
-                            db.entities.c.deleted.is_(False),
-                            db.entities.c.payload["action_id"].as_string() == action["action_id"],
-                        )
-                        .order_by(db.entities.c.updated_at)
-                    ).mappings()
-                ]
-                native_calls = list(
-                    conn.execute(
-                        select(db.tool_calls.c.payload)
-                        .where(
-                            db.tool_calls.c.project_id == self.project_id,
-                            db.tool_calls.c.run_id == action.get("execution_run_id"),
-                        )
-                        .order_by(db.tool_calls.c.sequence)
-                    ).scalars()
-                )
-                action["tool_calls"] = native_calls or next(
-                    (
-                        r.get("tool_calls", [])
-                        for r in action["run_history"]
-                        if r.get("execution_run_id") == action.get("execution_run_id")
-                    ),
-                    [],
-                )
-                from .read_models import RUN_FIELDS, run_summary
-
-                action["run_history"] = [
-                    run_summary({k: r.get(k) for k in RUN_FIELDS}) for r in action["run_history"]
-                ]
+            query = select(db.entities).where(*in_session).order_by(e.display_id)
+            if selected_only:
+                # Never deserialize the other tasks' plans to inspect one card. The
+                # EXISTS check also saves a lifecycle query on single-card sessions.
+                siblings = select(e.entity_id).where(
+                    *in_session, e.entity_id != selected_action_id
+                ).correlate(None).exists()
+                query = query.add_columns(siblings.label("has_siblings")).where(e.entity_id == selected_action_id)
+            selection = conn.execute(query).mappings().all()
+            if selected_only and not selection:
+                raise ValueError("Selected task is not in this execution session")
+            # For one card the existing primary-key path needs no batch projection.
+            cards = None if len(selection) <= 1 else CardSnapshot.load(
+                conn, self.project_id, {row["entity_id"]: row for row in selection}
+            )
+            details = [self._view(conn, row, cards=cards)[1] for row in selection]
+            attach_session_history(conn, self.project_id, details)
+            for action in details:
                 if isinstance(action.get("result_digest"), dict):
                     action["result_digest"].setdefault(
                         "direct_answer", action["result_digest"].get("conclusion", "")
                     )
+            actions = (session_lifecycle(conn, self.project_id, session_id)
+                       if selected_only and selection[0]["has_siblings"] else details)
             selected = next(
-                (a for a in actions if a["action_id"] == selected_action_id),
-                actions[-1] if actions else None,
+                (a for a in details if a["action_id"] == selected_action_id),
+                details[-1] if details else None,
             )
             slots = (
                 conn.execute(
@@ -1409,7 +1404,7 @@ class TaskCommands:
                         db.dispatches.c.slot_units,
                     ).where(
                         db.dispatches.c.project_id == self.project_id,
-                        db.dispatches.c.action_id.in_([a["action_id"] for a in actions]),
+                        db.dispatches.c.action_id.in_(select(e.entity_id).where(*in_session)),
                         db.dispatches.c.status.in_(
                             ["claimed", "running", "paused", "stopping", "unknown"]
                         ),
@@ -1431,7 +1426,10 @@ class TaskCommands:
                         else "queued" if any(a.get("status") in {"confirmed", "queued", "queued_resources"} for a in actions)
                         else "idle",
                     ),
-                    "actions": actions,
+                    # Focused GETs send this card only once. Session state and capacity
+                    # still reflect all siblings. The legacy envelope stays unchanged.
+                    "actions": [] if selected_only else actions,
+                    **({"selected_action_id": selected_action_id, "focused": True} if selected_only else {}),
                     "current_action": selected,
                     "active_action_ids": [
                         a["action_id"]

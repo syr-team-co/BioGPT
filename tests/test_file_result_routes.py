@@ -44,6 +44,72 @@ def app_env(tmp_path, monkeypatch):
         db.drop_all()
 
 
+def test_project_picker_never_descends_into_results(app_env, monkeypatch):
+    app, root = app_env
+    for name in ["z", "Alpha", ".biolab", "__tmp", "数据"]:
+        (root / name / "outputs").mkdir(parents=True)
+    (root / "z" / "outputs" / "report.md").write_text("private result")
+    (root / "loose.txt").touch()
+    client = app.test_client()
+    tree = client.get("/api/files").get_json()["data"]["files"]
+    assert next(r for r in tree if r["name"] == "z")["dirList"][0]["dirList"][0]["name"] == "report.md"
+
+    real_scan = file_routes.os.scandir
+    def top_only(path):
+        assert str(path) == str(root), "Picker scanned a nested directory"
+        return real_scan(path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(file_routes.os, "scandir", top_only)
+        response = client.get("/api/files?view=projects")
+    assert response.get_json()["data"]["files"] == [
+        {"name": name, "path": (root / name).as_posix(), "isFile": False}
+        for name in ("Alpha", "z", "数据")
+    ]
+
+
+def test_file_browser_reads_only_requested_level(app_env, monkeypatch):
+    app, root = app_env
+    folder = root / "数据"
+    (folder / ".cache" / "child").mkdir(parents=True)
+    (folder / "one.csv").touch()
+    (root / "report.md").touch()
+    client = app.test_client()
+    scans = []
+    scan = file_routes.os.scandir
+
+    def record(path):
+        scans.append(str(path))
+        return scan(path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(file_routes.os, "scandir", record)
+        top = client.get("/api/files/children").get_json()["data"]
+        assert scans == [str(root)]
+        assert top["workDir"] == root.as_posix()
+        assert [row["name"] for row in top["files"]] == ["数据", "report.md"]
+        assert all(row["dirList"] == [] for row in top["files"])
+        sub = client.get("/api/files/children", query_string={"path": top["files"][0]["path"]})
+        assert [row["name"] for row in sub.get_json()["data"]["files"]] == [".cache", "one.csv"]
+        assert scans == [str(root), str(folder)]
+
+    for path in ["..", root.parent.as_posix(), "数据/../数据", "bad\x00path"]:
+        assert client.get("/api/files/children", query_string={"path": path}).status_code == 400
+    for path in ["missing", "report.md"]:
+        assert client.get("/api/files/children", query_string={"path": path}).status_code == 404
+
+
+def test_file_browser_does_not_follow_links(app_env):
+    app, root = app_env
+    (root / "real" / "sub").mkdir(parents=True)
+    (root / "link").symlink_to(root / "real", target_is_directory=True)
+    (root / "outside").symlink_to(root.parent, target_is_directory=True)
+    client = app.test_client()
+    assert [r["name"] for r in client.get("/api/files/children").get_json()["data"]["files"]] == ["real"]
+    for path in ["link", "link/sub", "outside/logs"]:
+        assert client.get("/api/files/children", query_string={"path": path}).status_code == 400
+
+
 def test_files_preview_requires_path(app_env):
     app, _files_root = app_env
     client = app.test_client()
@@ -83,6 +149,59 @@ def test_project_tree_lists_only_one_visible_project_level(app_env):
     )
     nested = nested_resp.get_json()["data"]["entries"]
     assert [entry["relative_path"] for entry in nested] == ["outputs/result.csv"]
+
+
+@pytest.mark.parametrize("name,count,entry", [("one", 0, "0"), ("多项目", 501, "1"), ("long", 1002, "0")])
+def test_compact_tree_lists_all_entries_without_probing_subdirectories(app_env, monkeypatch, name, count, entry):
+    app, root = app_env
+    project = root / name
+    directory = project / "outputs"
+    directory.mkdir(parents=True)
+    for index in range(count):
+        (directory / f"T{index:04d}").mkdir()
+    (directory / "result.csv").write_text("value")
+    scans = []
+    scan = file_routes.os.scandir
+
+    def one_level(path):
+        scans.append(path)
+        return scan(path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(file_routes.os, "scandir", one_level)
+        data = app.test_client().get("/api/files/project-tree", query_string={
+            "project_path": str(project), "relative_path": "outputs", "entry": entry, "compact": 1,
+        }).get_json()["data"]
+    assert scans == [directory]
+    assert data["truncated"] is False
+    assert [row["name"] for row in data["entries"]] == [f"T{i:04d}" for i in range(count)] + ["result.csv"]
+    assert data["entries"][-1]["relative_path"] == "outputs/result.csv"
+    assert all("modified_at" not in row for row in data["entries"])
+    normal = app.test_client().get("/api/files/project-tree", query_string={
+        "project_path": str(project), "relative_path": "outputs",
+    }).get_json()["data"]
+    assert len(normal["entries"]) == count + 1
+    assert normal["entries"][-1]["size_bytes"] == 5
+
+
+def test_compact_tree_keeps_hidden_and_linked_subtrees_unavailable(app_env):
+    app, root = app_env
+    project = root / "analysis"
+    (project / "inputs" / "nested").mkdir(parents=True)
+    (project / ".biolab" / "hidden").mkdir(parents=True)
+    (project / "shortcut").symlink_to(project / "inputs", target_is_directory=True)
+    client = app.test_client()
+    for entry in [0, 1]:
+        query = {"project_path": str(project), "compact": 1, "entry": entry}
+        data = client.get("/api/files/project-tree", query_string=query).get_json()["data"]
+        assert [row["name"] for row in data["entries"]] == ["inputs"]
+        for path in [".biolab/hidden", "shortcut/nested", "../"]:
+            assert client.get("/api/files/project-tree", query_string={
+                **query, "relative_path": path,
+            }).status_code == 400
+        assert client.get("/api/files/project-tree", query_string={
+            **query, "project_path": str(project / ".biolab"),
+        }).status_code == 400
 
 
 def test_project_tree_rejects_paths_outside_files_workspace(app_env, tmp_path):

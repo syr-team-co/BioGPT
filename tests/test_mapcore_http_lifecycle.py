@@ -67,6 +67,26 @@ def test_ui_action_poll_resolves_roster_without_session_id(live, monkeypatch):
     assert wrong.status_code == 409
 
 
+def test_selected_poll_returns_one_exact_card_and_checks_roster(live, monkeypatch):
+    root, commands = live
+    ids = [create(commands, f"task-{i}")["action_id"] for i in range(3)]
+    api = client(live, monkeypatch)
+    url = "/api/worker/execution-session/actions"
+    query = {"folder": root, "worker_id": 1, "roster_entry_id": "r1"}
+    full = api.get(url, query_string=query).json["data"]["execution_session"]
+    assert len(full["actions"]) == 3
+    for aid in reversed(ids):
+        params = {**query, "view": "selected", "action_id": aid}
+        result = api.get(url, query_string=params)
+        assert result.status_code == 200
+        focused = result.json["data"]["execution_session"]
+        assert focused["focused"] and focused["actions"] == []
+        assert focused["current_action"] == next(a for a in full["actions"] if a["action_id"] == aid)
+    for invalid in ({"action_id": ""}, {"action_id": "missing"}, {"execution_session_id": "other"},
+                    {"roster_entry_id": "other"}):
+        assert api.get(url, query_string={**params, **invalid}).status_code == 409
+
+
 def test_historical_run_never_inherits_current_resume_edge(live, monkeypatch):
     from sqlalchemy import update
     from backend.services.mapcore import schema as db

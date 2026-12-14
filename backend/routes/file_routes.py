@@ -28,6 +28,7 @@ from backend.services.files.file_meta_registry_service import (
 from backend.services.files.file_result_service import get_file_preview_impl, serve_docx_preview_impl, serve_public_file_impl
 from backend.services.files.file_service import calculate_file_hash
 from backend.services.files.output_bundle_service import build_output_bundle
+from backend.services.files.project_collections import with_project_collections
 from backend.services.shared.logging_service import get_logger, to_log_message
 from util import delete_recursive, final_data, secure_filename, traverse_directory
 
@@ -177,8 +178,61 @@ def get_output_bundle():
 
 @files_bp.route('/api/files', methods=['GET'])
 def traverse_directory_route():
-    tree = traverse_directory(FILES_DIR)
+    if request.args.get("view") == "projects":
+        # The workspace picker only needs immediate project folders. In particular,
+        # don't enumerate every result, run archive and hidden working directory.
+        with os.scandir(FILES_DIR) as entries:
+            tree = [
+                {"name": item.name, "path": item.path.replace("\\", "/"), "isFile": False}
+                for item in entries
+                if not item.name.startswith((".", "__")) and item.is_dir(follow_symlinks=False)
+            ]
+        tree.sort(key=lambda item: item["name"].casefold())
+        tree = with_project_collections(tree, FILES_DIR)
+    else:
+        tree = traverse_directory(FILES_DIR)
     return jsonify(final_data(200, "ok", {"files": tree})), 200
+
+
+@files_bp.get('/api/files/children')
+def list_file_children():
+    """File Manager: one directory only. Never probe for grandchildren."""
+    root = Path(FILES_DIR).absolute()
+    try:
+        raw = request.args.get("path", "").replace("\\", "/")
+        target = root / raw
+        if "\0" in raw or ".." in target.parts or not target.is_relative_to(root):
+            raise ValueError
+        # Check each component, including links pointing back into the workspace.
+        current = root
+        for name in target.relative_to(root).parts:
+            current /= name
+            if current.is_symlink() or (hasattr(current, "is_junction") and current.is_junction()):
+                raise ValueError
+        if target.resolve(strict=True) != root.resolve(strict=True) / target.relative_to(root):
+            raise ValueError
+        rows = []
+        with os.scandir(target) as entries:
+            for item in entries:
+                directory = item.is_dir(follow_symlinks=False)
+                if not directory and not item.is_file(follow_symlinks=False):
+                    continue
+                if directory and hasattr(item, "is_junction") and item.is_junction():
+                    continue
+                rows.append({"name": item.name, "path": item.path.replace("\\", "/"),
+                             "isFile": not directory, "dirList": []})
+    except (ValueError, RuntimeError):
+        return jsonify(final_data(400, "Invalid folder path", None)), 400
+    except (FileNotFoundError, NotADirectoryError):
+        return jsonify(final_data(404, "Folder not found. Refresh its parent.", None)), 404
+    except PermissionError:
+        return jsonify(final_data(403, "Cannot read this folder", None)), 403
+    except OSError:
+        return jsonify(final_data(500, "Unable to list this folder", None)), 500
+    rows.sort(key=lambda row: (row["isFile"], row["name"].casefold()))
+    if target == root:
+        rows = with_project_collections(rows, root)
+    return jsonify(final_data(200, "ok", {"workDir": root.as_posix(), "files": rows})), 200
 
 
 def _project_tree_target(project_path: str, relative_path: str = "", *, allow_file=False) -> tuple[Path, Path]:
@@ -205,14 +259,46 @@ def _project_tree_target(project_path: str, relative_path: str = "", *, allow_fi
     return project_root, target
 
 
-def _visible_project_tree_entry(path: Path) -> bool:
-    name = path.name
-    return (
-        bool(name)
-        and not name.startswith(".")
-        and name.lower() not in {"__pycache__", "node_modules"}
-        and not path.is_symlink()
-    )
+def _tree_path_allowed(path: Path, parent: Path) -> bool:
+    try:
+        parts = path.relative_to(parent).parts
+    except ValueError:
+        return False
+    for name in parts:
+        parent /= name
+        if (name.startswith(".") or name.lower() in {"__pycache__", "node_modules"}
+                or parent.is_symlink() or (hasattr(parent, "is_junction") and parent.is_junction())):
+            return False
+    return True
+
+
+def _list_project_entries(root: Path, target: Path, *, compact: bool):
+    """List a single level. A folder's expander is a hint, not a probe of its contents."""
+    rows = []
+    prefix = target.relative_to(root).as_posix()
+    prefix = "" if prefix == "." else prefix + "/"
+    with os.scandir(target) as children:
+        for item in children:
+            if (item.name.startswith(".") or item.name.lower() in {"__pycache__", "node_modules"}
+                    or "\\" in item.name):
+                continue
+            try:
+                directory = item.is_dir(follow_symlinks=False)
+                if directory and hasattr(item, "is_junction") and item.is_junction():
+                    continue
+                if not directory and not item.is_file(follow_symlinks=False):
+                    continue
+                row = {"name": item.name, "relative_path": prefix + item.name,
+                       "is_file": not directory, "has_children": directory}
+                if not compact:
+                    meta = item.stat(follow_symlinks=False)
+                    row.update(size_bytes=None if directory else meta.st_size, modified_at=meta.st_mtime)
+                rows.append(row)
+            except FileNotFoundError:
+                # A task published or moved this entry between readdir and stat.
+                continue
+    rows.sort(key=lambda row: (row["is_file"], row["name"].casefold(), row["name"]))
+    return rows
 
 
 @files_bp.route('/api/files/project-tree', methods=['GET'])
@@ -226,14 +312,12 @@ def get_project_tree():
     try:
         entry_mode = request.args.get('entry') == '1'
         project_root, target = _project_tree_target(project_path, relative_path, allow_file=entry_mode)
-        if entry_mode and target != project_root:
-            # Do not let task-input browsing expose hidden control directories or symlinks.
-            relative_parts = target.relative_to(project_root).parts
-            original_parts = relative_path.replace('\\', '/').strip('/').split('/')
-            if (any(p.startswith('.') or p.lower() in {'__pycache__', 'node_modules'} for p in relative_parts)
-                    or any(project_root.joinpath(*original_parts[:i]).is_symlink()
-                           for i in range(1, len(original_parts) + 1))):
-                raise ValueError('This path is not available in the project file browser')
+        # The normal floating tree and declared task inputs have the same boundary.
+        raw_project = Path(_to_local_host_path(project_path)).absolute()
+        raw_target = project_root / relative_path.replace('\\', '/').strip('/')
+        if (not _tree_path_allowed(raw_project, Path(FILES_DIR).absolute())
+                or not _tree_path_allowed(raw_target, project_root)):
+            raise ValueError('This path is not available in the project file browser')
         if entry_mode and target.is_file():
             return jsonify(final_data(200, 'ok', {
                 'project_path': project_path, 'relative_path': target.relative_to(project_root).as_posix(),
@@ -246,30 +330,7 @@ def get_project_tree():
             if bound:
                 relative = target.relative_to(project_root).as_posix()
                 enqueue(bound, None if relative == '.' else [relative], origin='explicit_access')
-        children = sorted(
-            (path for path in target.iterdir() if _visible_project_tree_entry(path)),
-            key=lambda path: (path.is_file(), path.name.lower()),
-        )
-        entries = []
-        for child in children[:500]:
-            is_file = child.is_file()
-            has_children = False
-            if child.is_dir():
-                try:
-                    has_children = any(_visible_project_tree_entry(item) for item in child.iterdir())
-                except OSError:
-                    has_children = False
-            stat = child.stat()
-            entries.append(
-                {
-                    "name": child.name,
-                    "relative_path": child.relative_to(project_root).as_posix(),
-                    "is_file": is_file,
-                    "has_children": has_children,
-                    "size_bytes": int(stat.st_size) if is_file else None,
-                    "modified_at": float(stat.st_mtime),
-                }
-            )
+        entries = _list_project_entries(project_root, target, compact=request.args.get('compact') == '1')
     except FileNotFoundError as exc:
         return jsonify(final_data(404, str(exc), None)), 404
     except (OSError, ValueError) as exc:
@@ -287,7 +348,7 @@ def get_project_tree():
                 "relative_path": normalized_relative,
                 "is_file": False,
                 "entries": entries,
-                "truncated": len(children) > 500,
+                "truncated": False,
             },
         )
     ), 200

@@ -38,7 +38,6 @@ import type {
   Message,
   NodeStatus,
   ReactCell,
-  SharePackFileRef,
   StrategyNode,
   StrategyPlan,
   ToolCallInfo,
@@ -50,14 +49,10 @@ import type {
 } from "./BioLabTypes";
 
 import {
-  collectSharePackFileRefs,
   getPathBaseName,
   getResponsiveOverlayWidth,
   normalizeUiPath,
-  renderNodeSharePackSummaryTags,
   renderPlanDetails,
-  renderSharePackPathTag,
-  resolveProjectFilePath,
   ToolCallCard,
 } from "./BioLabProjectHelpers";
 import {
@@ -109,20 +104,6 @@ const SOCKET_IO_BASE_URL =
   API_BASE_URL || (typeof window !== "undefined" ? window.location.origin : "");
 // Use WebSocket as the primary realtime channel to avoid SSE reconnect storms.
 const ENABLE_SSE_FALLBACK = false;
-const BIOLAB_FILE_TREE_CACHE_KEY = "biolab_file_tree_cache_v1";
-
-const readCachedBioLabFiles = (): any[] => {
-  if (typeof window === "undefined") return [];
-  try {
-    const parsed = JSON.parse(
-      window.localStorage.getItem(BIOLAB_FILE_TREE_CACHE_KEY) || "{}",
-    );
-    return Array.isArray(parsed?.files) ? parsed.files : [];
-  } catch {
-    return [];
-  }
-};
-
 const BioLabPage: React.FC = () => {
   // [Step 1] Current working directory (no local cache; user must select manually)
   const [currentFolder, setCurrentFolder] = useState<string>(() => {
@@ -137,12 +118,6 @@ const BioLabPage: React.FC = () => {
   });
   const [workspaceContextTokens, setWorkspaceContextTokens] =
     useState<ContextTokenStats | null>(null);
-  const [sharePackFileMap, setSharePackFileMap] = useState<
-    Record<string, SharePackFileRef>
-  >(() => {
-    const cachedFiles = readCachedBioLabFiles();
-    return cachedFiles.length > 0 ? collectSharePackFileRefs(cachedFiles) : {};
-  });
   const [currentPlan, setCurrentPlan] = useState<StrategyPlan | null>(null);
   const runtimeImagePromotionModalOpenRef = useRef(false);
   const runtimeImagePromotionPromptedRef = useRef<Record<string, boolean>>({});
@@ -1501,29 +1476,6 @@ const BioLabPage: React.FC = () => {
     }
   };
 
-  // Define loadFiles for useEffect and visibility recovery. Keeping this
-  // callback stable prevents the recovery listener from being recreated on
-  // every render while a long-running action is producing events.
-  const loadFiles = useCallback(() => {
-    fetch(`${API_BASE_URL}/api/files`)
-      .then((res) => res.json())
-      .then((res) => {
-        if (res.code === 200) {
-          const files = Array.isArray(res.data?.files) ? res.data.files : [];
-          setSharePackFileMap(collectSharePackFileRefs(files));
-          try {
-            localStorage.setItem(
-              BIOLAB_FILE_TREE_CACHE_KEY,
-              JSON.stringify({ files, cachedAt: Date.now() }),
-            );
-          } catch {
-            // Best-effort UI cache only.
-          }
-        }
-      })
-      .catch((e) => console.error("Auto-refresh file list failed:", e));
-  }, []);
-
   const {
     workflowEventSourceRef,
     workflowEventReconnectTimerRef,
@@ -1540,7 +1492,6 @@ const BioLabPage: React.FC = () => {
     workflowEventCursorRef,
     scheduleRuntimeSync,
     applyWorkflowEventDelta,
-    loadFiles,
     fetchRunArtifacts,
     setRunArtifacts,
   });
@@ -1601,25 +1552,15 @@ const BioLabPage: React.FC = () => {
   });
   workerRecommendationsRef.current = workerRecommendations;
 
-  // 1. Load files. Hydrate instantly from cache, then refresh from backend.
-  useEffect(() => {
-    const cachedFiles = readCachedBioLabFiles();
-    if (cachedFiles.length > 0) {
-      setSharePackFileMap(collectSharePackFileRefs(cachedFiles));
-    }
-    loadFiles();
-  }, [loadFiles]);
-
   // Browser background tabs throttle timers and an app-level tab switch can
   // temporarily hide the project surface. On return, perform an immediate
-  // authoritative catch-up so the canvas, files, and active Runtime state do
+  // authoritative catch-up so the canvas and active Runtime state do
   // not appear frozen even if realtime events were missed while hidden.
   useEffect(() => {
     if (!currentFolder) return;
     const recoverVisibleProject = () => {
       if (document.visibilityState !== "visible") return;
       void refreshPlanAndHybrid(currentFolder);
-      loadFiles();
       const runId = Number(currentRunIdRef.current || currentRunId || 0);
       if (runId > 0) {
         scheduleRuntimeSync(runId, { fetchArtifacts: true, delayMs: 0 });
@@ -1633,7 +1574,7 @@ const BioLabPage: React.FC = () => {
       window.removeEventListener("focus", recoverVisibleProject);
       window.removeEventListener("task-bundle-updated", recoverVisibleProject);
     };
-  }, [currentFolder, currentRunId, loadFiles, refreshPlanAndHybrid, scheduleRuntimeSync]);
+  }, [currentFolder, currentRunId, refreshPlanAndHybrid, scheduleRuntimeSync]);
 
   useEffect(() => {
     // A Details-toolbar deletion also needs to release the selected task;
@@ -1712,7 +1653,6 @@ const BioLabPage: React.FC = () => {
     scheduleRuntimeSync,
     schedulePlanRuntimeRefresh,
     refreshPlanAndHybrid,
-    loadFiles,
     normalizeExecutionLogType,
     normalizeExecutionLog,
     buildWorkerScopeKey,
@@ -3349,7 +3289,7 @@ const BioLabPage: React.FC = () => {
       // A card click is an explicit request for this Run's persisted receipts.
       // Do not depend on worker changes, live socket events, or Session.status.
       if (String(node.type || '').toLowerCase() === 'execution_action' && workerRef) {
-        void fetchWorkerExecutionSessionDetails(workerRef).catch(() => {});
+        void fetchWorkerExecutionSessionDetails(workerRef, node.action_id || node.id).catch(() => {});
       }
 
       // Always reload this node's specific notebook cells unless it's currently running
@@ -3895,20 +3835,12 @@ const BioLabPage: React.FC = () => {
             renderPlanDetails(
               node,
               currentFolder,
-              sharePackFileMap,
               API_BASE_URL,
               handleOpenArtifactPreview,
               handleConfirmExecutionAction,
               handleCancelExecutionAction,
               handleStopExecutionAction,
               () => { void handleNodeClick(node); },
-            )
-          }
-          renderNodeTags={(node) =>
-            renderNodeSharePackSummaryTags(
-              currentFolder,
-              node as StrategyNode,
-              sharePackFileMap,
             )
           }
           canvasMode
