@@ -254,26 +254,24 @@ const WorkerRoster = ({
               onClick={onToggleCollapse}
             />
           </Tooltip>
-          <Tooltip title="Add a reusable Specialist from Specialist Hub to this project">
-            <Button
-              size="small"
-              icon={<PlusOutlined />}
-              onClick={() => onAddFromCenter?.()}
-              disabled={!onAddFromCenter}
-            >
-              Add Specialist
-            </Button>
-          </Tooltip>
-          <Tooltip title="Inspect and manage Gateway-to-Specialist conversation routing">
-            <Button
-              size="small"
-              icon={<BranchesOutlined />}
-              onClick={() => onOpenConversationBindings?.()}
-              disabled={!onOpenConversationBindings}
-            >
-              Conversation Bindings
-            </Button>
-          </Tooltip>
+          <Button
+            data-bio-help="canvas.add"
+            size="small"
+            icon={<PlusOutlined />}
+            onClick={() => onAddFromCenter?.()}
+            disabled={!onAddFromCenter}
+          >
+            Add Specialist
+          </Button>
+          <Button
+            data-bio-help="canvas.bindings"
+            size="small"
+            icon={<BranchesOutlined />}
+            onClick={() => onOpenConversationBindings?.()}
+            disabled={!onOpenConversationBindings}
+          >
+            Conversation Bindings
+          </Button>
         </div>
       </div>
 
@@ -534,6 +532,7 @@ const WorkerRoster = ({
 
                         <Button
                           size="small"
+                          data-bio-help="canvas.chat"
                           icon={<RobotOutlined />}
                           onClick={(event) => {
                             event.stopPropagation();
@@ -546,6 +545,7 @@ const WorkerRoster = ({
                         </Button>
                         <Button
                           size="small"
+                          data-bio-help="canvas.map"
                           icon={<ProjectOutlined />}
                           disabled={!String(workerProfile?.specialist_instance_id || '').trim()}
                           onClick={(event) => {
@@ -559,6 +559,7 @@ const WorkerRoster = ({
                         </Button>
                         <Button
                           size="small"
+                          data-bio-help="canvas.sync"
                           icon={<SyncOutlined />}
                           disabled={
                             !onSyncWorker ||
@@ -577,6 +578,7 @@ const WorkerRoster = ({
                         <Button
                           size="small"
                           danger
+                          data-bio-help="canvas.remove"
                           icon={<DeleteOutlined />}
                           disabled={!onRemoveWorker || status === 'working'}
                           loading={removingWorkerKey === rosterKey}

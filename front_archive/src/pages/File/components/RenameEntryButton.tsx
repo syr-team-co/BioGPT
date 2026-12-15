@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Button, Input, message, Modal, Tooltip } from 'antd';
+import { Button, Input, message, Modal } from 'antd';
 import { EditOutlined } from '@ant-design/icons';
 
 export default function RenameEntryButton({ path, name, onChanged }: { path: string; name: string; onChanged: () => unknown }) {
@@ -20,8 +20,8 @@ export default function RenameEntryButton({ path, name, onChanged }: { path: str
     } catch (error) { message.error(error instanceof Error ? error.message : String(error)); }
     finally { setBusy(false); }
   };
-  return <><Tooltip title="Rename"><Button className="file-tree-action-btn" type="text" size="small" icon={<EditOutlined />} onClick={() => { setValue(name); setOpen(true); }} /></Tooltip>
+  return <><Button data-bio-help="files.rename" aria-label="Rename" className="file-tree-action-btn" type="text" size="small" icon={<EditOutlined />} onClick={() => { setValue(name); setOpen(true); }} />
     <Modal open={open} title="Rename" onCancel={() => setOpen(false)} onOk={() => void rename()} confirmLoading={busy} okButtonProps={{ disabled: !value.trim() || value.trim() === name }}>
-      <Input value={value} onChange={(event) => setValue(event.target.value)} onPressEnter={() => { if (value.trim() && value.trim() !== name && !busy) void rename(); }} />
+      <Input data-bio-help="files.rename" aria-label="New name" value={value} onChange={(event) => setValue(event.target.value)} onPressEnter={() => { if (value.trim() && value.trim() !== name && !busy) void rename(); }} />
     </Modal></>;
 }

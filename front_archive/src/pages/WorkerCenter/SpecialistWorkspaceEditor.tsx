@@ -353,6 +353,7 @@ const SpecialistWorkspaceEditor: React.FC<SpecialistWorkspaceEditorProps> = ({ a
               {selectedPath ? `/workspace/${selectedPath}` : 'Select a file to edit'}
             </Typography.Text>
             <Button
+              data-bio-help="hub.saveFile"
               type="primary"
               size="small"
               icon={<SaveOutlined />}
@@ -365,6 +366,7 @@ const SpecialistWorkspaceEditor: React.FC<SpecialistWorkspaceEditorProps> = ({ a
           </div>
           <Spin spinning={fileLoading}>
             <Input.TextArea
+              data-bio-help="hub.fileEditor"
               className="specialist-workspace-textarea"
               value={content}
               disabled={!selectedPath || fileLoading}

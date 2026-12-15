@@ -107,14 +107,14 @@ const shouldSkipDroppedFile = (file: BrowserUploadFile, showHidden: boolean): bo
 };
 
 function fileIcon(node: { isLeaf?: boolean; title?: unknown }) {
-  if (!node.isLeaf) return <FolderOpenOutlined style={{ color: 'orange' }} />;
+  if (!node.isLeaf) return <FolderOpenOutlined data-bio-help="files.directory" title="" style={{ color: 'orange' }} />;
   const extension = String(node.title || '').split('.').pop()?.toLowerCase();
   switch (extension) {
-    case 'png': case 'jpg': case 'jpeg': return <FileImageOutlined style={{ color: '#13c2c2' }} />;
-    case 'csv': case 'xlsx': case 'xls': return <FileExcelOutlined style={{ color: '#52c41a' }} />;
-    case 'pdf': return <FilePdfOutlined style={{ color: '#ff4d4f' }} />;
-    case 'ipynb': return <CodeOutlined style={{ color: '#f59e0b' }} />;
-    default: return <FileTextOutlined style={{ color: 'blue' }} />;
+    case 'png': case 'jpg': case 'jpeg': return <FileImageOutlined data-bio-help="files.preview" title="" style={{ color: '#13c2c2' }} />;
+    case 'csv': case 'xlsx': case 'xls': return <FileExcelOutlined data-bio-help="files.preview" title="" style={{ color: '#52c41a' }} />;
+    case 'pdf': return <FilePdfOutlined data-bio-help="files.preview" title="" style={{ color: '#ff4d4f' }} />;
+    case 'ipynb': return <CodeOutlined data-bio-help="files.preview" title="" style={{ color: '#f59e0b' }} />;
+    default: return <FileTextOutlined data-bio-help="files.preview" title="" style={{ color: 'blue' }} />;
   }
 }
 
@@ -246,7 +246,7 @@ const NotebookPreviewContent = ({
           {notebook.language ? <Tag color="blue">{notebook.language}</Tag> : null}
           <Tag color="green">Safe mode</Tag>
           {onOpenFullscreen ? (
-            <Button size="small" icon={<FullscreenOutlined />} onClick={onOpenFullscreen}>
+            <Button data-bio-help="files.expand" size="small" icon={<FullscreenOutlined />} onClick={onOpenFullscreen}>
               Full screen
             </Button>
           ) : null}
@@ -487,16 +487,16 @@ const DocxPreview: React.FC<DocxPreviewProps> = ({ url, fileName, onSave }) => {
               <Button size="small" icon={<CloseOutlined />} onClick={() => setEditMode(false)} disabled={saving}>
                 Cancel
               </Button>
-              <Button size="small" type="primary" icon={<SaveOutlined />} loading={saving} onClick={handleSaveDocx}>
+              <Button data-bio-help="files.docxSave" size="small" type="primary" icon={<SaveOutlined />} loading={saving} onClick={handleSaveDocx}>
                 Save DOCX
               </Button>
             </>
           ) : (
-            <Button size="small" icon={<EditOutlined />} onClick={() => setEditMode(true)} disabled={loading || Boolean(error)}>
+            <Button data-bio-help="files.docxEdit" size="small" icon={<EditOutlined />} onClick={() => setEditMode(true)} disabled={loading || Boolean(error)}>
               Edit
             </Button>
           )}
-          <Button size="small" icon={<DownloadOutlined />} href={`${url}?n=download`} download target="_blank">
+          <Button data-bio-help="files.download" size="small" icon={<DownloadOutlined />} href={`${url}?n=download`} download target="_blank">
             Download
           </Button>
         </Space>
@@ -626,24 +626,24 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({ url, fileName, onSave }) => {
         </div>
         <Space className="document-toolbar-actions" size={8} wrap>
           <Tooltip title="Zoom out">
-            <Button size="small" icon={<ZoomOutOutlined />} onClick={() => setZoom((value) => Math.max(75, value - 25))} />
+            <Button aria-label="Zoom out" size="small" icon={<ZoomOutOutlined />} onClick={() => setZoom((value) => Math.max(75, value - 25))} />
           </Tooltip>
-          <Button size="small" icon={<ColumnWidthOutlined />} onClick={() => setZoom(125)}>
+          <Button data-bio-help="files.resetZoom" size="small" icon={<ColumnWidthOutlined />} onClick={() => setZoom(125)}>
             {zoom}%
           </Button>
           <Tooltip title="Zoom in">
-            <Button size="small" icon={<ZoomInOutlined />} onClick={() => setZoom((value) => Math.min(200, value + 25))} />
+            <Button aria-label="Zoom in" size="small" icon={<ZoomInOutlined />} onClick={() => setZoom((value) => Math.min(200, value + 25))} />
           </Tooltip>
           {editMode ? (
             <>
-              <Button size="small" onClick={addPatch}>Add Text</Button>
-              <Button size="small" icon={<CloseOutlined />} onClick={() => { setEditMode(false); setPatches([]); }} disabled={saving}>Cancel</Button>
-              <Button size="small" type="primary" icon={<SaveOutlined />} loading={saving} onClick={handleSavePdf}>Save PDF</Button>
+              <Button data-bio-help="files.pdfAdd" size="small" onClick={addPatch}>Add Text</Button>
+              <Button data-bio-help="files.pdfCancel" size="small" icon={<CloseOutlined />} onClick={() => { setEditMode(false); setPatches([]); }} disabled={saving}>Cancel</Button>
+              <Button data-bio-help="files.pdfSave" size="small" type="primary" icon={<SaveOutlined />} loading={saving} onClick={handleSavePdf}>Save PDF</Button>
             </>
           ) : (
-            <Button size="small" icon={<EditOutlined />} onClick={() => setEditMode(true)}>Edit</Button>
+            <Button data-bio-help="files.pdfEdit" size="small" icon={<EditOutlined />} onClick={() => setEditMode(true)}>Edit</Button>
           )}
-          <Button size="small" icon={<DownloadOutlined />} href={`${url}?n=download`} download target="_blank">
+          <Button data-bio-help="files.download" size="small" icon={<DownloadOutlined />} href={`${url}?n=download`} download target="_blank">
             Download
           </Button>
         </Space>
@@ -656,6 +656,7 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({ url, fileName, onSave }) => {
           <aside className="pdf-edit-panel">
             <div className="pdf-edit-panel-title">Text Overlay</div>
             <Input.TextArea
+              data-bio-help="files.pdfAdd" aria-label="Text to add to the PDF"
               value={text}
               onChange={(e) => setText(e.target.value)}
               placeholder="Text to add to the PDF"
@@ -663,8 +664,8 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({ url, fileName, onSave }) => {
             />
             <div className="pdf-edit-grid">
               <label>Page<InputNumber size="small" min={1} value={page} onChange={(value) => setPage(Number(value || 1))} /></label>
-              <label>X<InputNumber size="small" min={0} value={x} onChange={(value) => setX(Number(value || 0))} /></label>
-              <label>Y<InputNumber size="small" min={0} value={y} onChange={(value) => setY(Number(value || 0))} /></label>
+              <label data-bio-help="files.pdfPosition">X<InputNumber size="small" min={0} value={x} onChange={(value) => setX(Number(value || 0))} /></label>
+              <label data-bio-help="files.pdfPosition">Y<InputNumber size="small" min={0} value={y} onChange={(value) => setY(Number(value || 0))} /></label>
               <label>Size<InputNumber size="small" min={6} max={72} value={size} onChange={(value) => setSize(Number(value || 12))} /></label>
             </div>
             <Typography.Text type="secondary">
@@ -1035,14 +1036,14 @@ const FileManager: React.FC<IFileProps> = () => {
       className={`metaText data-notes-compact ${isEditingNotes ? 'editing' : ''} ${fullHeight ? 'meta-only-card' : ''}`}
       title={
         <div className="data-notes-title">
-          <span className="data-notes-title-text">Data Notes</span>
+          <span data-bio-help="files.notes" className="data-notes-title-text">Data Notes</span>
           {currentFilePath && (
             !isEditingNotes ? (
-              <Button type="text" icon={<EditOutlined />} size="small" onClick={() => { setEditingNotes(previewData.dataNotes || previewData.metaText || ''); setIsEditingNotes(true); }}>Edit</Button>
+              <Button data-bio-help="files.notes" type="text" icon={<EditOutlined />} size="small" onClick={() => { setEditingNotes(previewData.dataNotes || previewData.metaText || ''); setIsEditingNotes(true); }}>Edit</Button>
             ) : (
               <Space>
                 <Button type="text" icon={<CloseOutlined />} size="small" onClick={() => setIsEditingNotes(false)}>Cancel</Button>
-                <Button type="primary" icon={<SaveOutlined />} size="small" loading={saveLoading} onClick={handleSaveNotes}>Save</Button>
+                <Button data-bio-help="files.saveNotes" type="primary" icon={<SaveOutlined />} size="small" loading={saveLoading} onClick={handleSaveNotes}>Save</Button>
               </Space>
             )
           )}
@@ -1068,14 +1069,14 @@ const FileManager: React.FC<IFileProps> = () => {
         className={`metaText data-notes-compact ${isEditingFigNotes ? 'editing' : ''}`}
         title={
           <div className="data-notes-title">
-            <span className="data-notes-title-text">Fig Notes</span>
+            <span data-bio-help="files.figNotes" className="data-notes-title-text">Fig Notes</span>
             {currentFilePath && previewData.type === 'image' && (
               !isEditingFigNotes ? (
-                <Button type="text" icon={<EditOutlined />} size="small" onClick={() => { setEditingFigNotes(notesText); setIsEditingFigNotes(true); }}>Edit</Button>
+                <Button data-bio-help="files.figNotes" type="text" icon={<EditOutlined />} size="small" onClick={() => { setEditingFigNotes(notesText); setIsEditingFigNotes(true); }}>Edit</Button>
               ) : (
                 <Space>
                   <Button type="text" icon={<CloseOutlined />} size="small" onClick={() => setIsEditingFigNotes(false)}>Cancel</Button>
-                  <Button type="primary" icon={<SaveOutlined />} size="small" loading={figNotesSaveLoading} onClick={handleSaveFigNotes}>Save</Button>
+                  <Button data-bio-help="files.saveNotes" type="primary" icon={<SaveOutlined />} size="small" loading={figNotesSaveLoading} onClick={handleSaveFigNotes}>Save</Button>
                 </Space>
               )
             )}
@@ -1111,7 +1112,7 @@ const FileManager: React.FC<IFileProps> = () => {
     return (
       <Card
         className={`result ${isDocumentPreview ? 'result-document' : ''}`}
-        title={<div>File Content {resolvedDownloadUrl && <a href={resolvedDownloadUrl + '?n=download'} download target="_blank" rel="noreferrer">&nbsp;&nbsp;Download</a>}</div>}
+        title={<div>File Content {resolvedDownloadUrl && <a data-bio-help="files.download" href={resolvedDownloadUrl + '?n=download'} download target="_blank" rel="noreferrer">&nbsp;&nbsp;Download</a>}</div>}
         styles={{ header: { paddingLeft: '12px', paddingRight: '12px' }, body: { padding: isDocumentPreview ? 0 : '12px', flex: 1, overflow: 'hidden' } }}
         style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}
       >
@@ -1153,7 +1154,7 @@ const FileManager: React.FC<IFileProps> = () => {
                 </div>
                 {renderFigNotesCard()}
                 <div style={{ flexShrink: 0, display: 'flex', justifyContent: 'center' }}>
-                    <Button type="link" href={resolvedImgUrl} download target="_blank">Download Image</Button>
+                    <Button data-bio-help="files.download" type="link" href={resolvedImgUrl} download target="_blank">Download Image</Button>
                 </div>
             </div>
           )
@@ -1208,6 +1209,7 @@ const FileManager: React.FC<IFileProps> = () => {
             resizeHandles={['e']}
             handle={(h, ref) => (
               <span
+                data-bio-help="files.resize"
                 className={`custom-handle custom-handle-${h}`}
                 ref={ref}
                 style={{
@@ -1230,20 +1232,20 @@ const FileManager: React.FC<IFileProps> = () => {
           >
             <Card
               className={'file-dir'}
-              title={<span className="file-dir-title">Directory</span>}
+              title={<span data-bio-help="files.directory" className="file-dir-title">Directory</span>}
               type={"inner"}
               style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
               styles={{ header: { paddingLeft: '12px', paddingRight: '12px' }, body: { padding: 0, flex: 1, overflow: "hidden", display: 'flex', flexDirection: 'column', minHeight: 0 } }}
             >
               <div className="file-dir-toolbar">
                 <Space size={6} wrap>
-                  <Button className={'root-btn'} type="primary" size="small" onClick={() => setIsRootModalOpen(true)}>New Folder</Button>
+                  <Button data-bio-help="files.newRoot" className={'root-btn'} type="primary" size="small" onClick={() => setIsRootModalOpen(true)}>New Folder</Button>
                   <Upload customRequest={handleCustomUpload} showUploadList={false}>
-                    <Button icon={<UploadOutlined />} size="small">Upload</Button>
+                    <Button data-bio-help="files.uploadRoot" icon={<UploadOutlined />} size="small">Upload</Button>
                   </Upload>
                 </Space>
                 <Space size={6} wrap className="file-dir-secondary-actions">
-                  <Input size="small" allowClear placeholder="Filter projects, collections and root files" value={filter}
+                  <Input data-bio-help="files.filter" aria-label="Filter projects, collections and root files" size="small" allowClear placeholder="Filter projects, collections and root files" value={filter}
                     onChange={event => { setFilter(event.target.value); setClosedMatches([]); setCheckedKeys([]); }} />
                   <Tooltip title={checkedKeys.length === 0 ? "Select visible files only, not entire folders" : "Clear selection"}>
                     <Button
@@ -1257,6 +1259,7 @@ const FileManager: React.FC<IFileProps> = () => {
                   </Tooltip>
                   <Tooltip title={showHiddenTreeNodes ? "Hide dotfiles and cache folders" : "Show hidden dotfiles and cache folders"}>
                     <Switch
+                      aria-label="Show hidden files and folders"
                       size="small"
                       checked={showHiddenTreeNodes}
                       checkedChildren="Hidden"
@@ -1264,10 +1267,8 @@ const FileManager: React.FC<IFileProps> = () => {
                       onChange={setShowHiddenTreeNodes}
                     />
                   </Tooltip>
-                  <Tooltip title="Collapse All Folders">
-                    <Button className={'root-btn'} size="small" icon={<MinusSquareOutlined />} onClick={handleCollapseAll}>Collapse</Button>
-                  </Tooltip>
-                  <Button size="small" loading={folders.busy()} icon={<ReloadOutlined />} onClick={() => getFileDirs()}>Refresh root</Button>
+                  <Button data-bio-help="files.collapse" className={'root-btn'} size="small" icon={<MinusSquareOutlined />} onClick={handleCollapseAll}>Collapse</Button>
+                  <Button data-bio-help="files.refreshRoot" size="small" loading={folders.busy()} icon={<ReloadOutlined />} onClick={() => getFileDirs()}>Refresh root</Button>
                 </Space>
                 {checkedKeys.length > 0 && (
                   <Popconfirm
@@ -1278,6 +1279,7 @@ const FileManager: React.FC<IFileProps> = () => {
                     cancelText="Cancel"
                   >
                     <Button
+                      data-bio-help="files.deleteSelected"
                       className="file-dir-delete-selected"
                       size="small"
                       danger
@@ -1319,7 +1321,7 @@ const FileManager: React.FC<IFileProps> = () => {
           
           <Card
             className={'file-preview'}
-            title={'Preview'}
+            title={<span data-bio-help="files.preview">Preview</span>}
             type={"inner"}
             style={{ flex: 1, height: '100%', display: 'flex', flexDirection: 'column', minWidth: 0 }}
             // [闁哄秶顭堢缓缍?闁告瑥鍘栭弲?Body 濞达綀娉曢弫?Flex 閻㈩垰鍟惇顒勬晬鐎涚挦dding 0闁挎稑鐬奸弫?index.scss 闁硅矇鍐ㄧ厬
@@ -1351,7 +1353,7 @@ const FileManager: React.FC<IFileProps> = () => {
         onOk={handleCreateRootFolder}
       >
         <span>Root Directory Name: &nbsp;&nbsp;</span>
-        <Input value={rootFolderName} onChange={(e) => setRootFolderName(e.target.value)} />
+        <Input data-bio-help="files.newRoot" aria-label="Root directory name" value={rootFolderName} onChange={(e) => setRootFolderName(e.target.value)} />
       </Modal>
     </>
   )

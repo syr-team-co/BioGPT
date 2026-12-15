@@ -1,0 +1,140 @@
+.bio-help-trigger {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 6px 8px;
+  gap: 6px;
+  color: #354e72;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  cursor: pointer;
+  font: 600 14px system-ui, sans-serif;
+  .anticon { font-size: 18px; }
+  &:hover, &:focus-visible, &[aria-expanded='true'] { color: #1d56ae; background: #eef5ff; }
+  @media (max-width: 1100px) { > span:last-child { display: none; } }
+}
+
+.bio-help-tip {
+  box-sizing: border-box;
+  position: fixed;
+  z-index: 1200;
+  pointer-events: none;
+  width: min(316px, calc(100vw - 20px));
+  max-height: calc(100dvh - 20px);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  background: white;
+  color: #102643;
+  border: 1px solid #cbdaf0;
+  border-radius: 13px;
+  padding: 13px 15px 14px;
+  box-shadow: 0 10px 32px #132d541c, 0 2px 6px #132d540d;
+  font: 400 14px/1.5 system-ui, sans-serif;
+  text-align: left;
+
+  .bio-help-section {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #2157ac;
+    margin-bottom: 5px;
+    .anticon { font-size: 14px; }
+  }
+  strong { font-size: 15px; line-height: 1.4; }
+  .bio-help-instruction { margin-top: 4px; color: #415675; }
+  &.is-compact {
+    width: max-content;
+    max-width: min(260px, calc(100vw - 20px));
+    padding: 5px 10px;
+    background: #182c47;
+    color: white;
+    border-radius: 7px;
+    border: 0;
+    strong { font-size: 13px; font-weight: 500; }
+  }
+  @media (prefers-reduced-motion: no-preference) { animation: bio-help-appear .12s ease-out; }
+}
+@keyframes bio-help-appear { from { opacity: 0; } }
+
+[data-bio-located] {
+  outline: 3px solid #235bdb !important;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 8px rgba(68, 131, 247, .19) !important;
+  @media (prefers-reduced-motion: no-preference) { animation: bio-help-locate 1.2s ease-in-out 3; }
+}
+@keyframes bio-help-locate { 50% { outline-offset: 6px; outline-color: #088175; } }
+
+.bio-help-panel {
+  .ant-drawer-body { padding: 0; display: flex; flex-direction: column; }
+  .bio-help-search {
+    padding: 18px 22px 15px;
+    border-bottom: 1px solid #e4eaf3;
+    .ant-input-affix-wrapper { padding: 8px 11px; }
+    .ant-input-prefix { color: #667a96; margin-right: 8px; }
+    p { font-size: 13px; }
+  }
+  .bio-help-toggle, .bio-help-row {
+    display: flex;
+    gap: 12px;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 15px;
+    color: #162d4d;
+    font-weight: 600;
+  }
+  .bio-help-toggle { margin-top: 16px; label { cursor: pointer; } }
+  p { margin: 4px 0 0; line-height: 1.55; font-size: 14px; color: #425770; }
+  .bio-help-list {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 17px 22px 24px;
+    h3 { margin: 10px 0 2px; font-size: 13px; color: #536883; }
+    article { padding: 13px 0; border-bottom: 1px solid #e6edf5; }
+    small { font-size: 12px; line-height: 1.5; font-weight: 500; color: #1e5ab7; display: block; }
+    .bio-help-row button {
+      padding: 4px 5px;
+      border: none;
+      border-radius: 6px;
+      background: transparent;
+      white-space: nowrap;
+      color: #2158af;
+      font: 500 13px system-ui, sans-serif;
+      cursor: pointer;
+      &:hover { background: #eff5ff; }
+    }
+  }
+  .bio-help-demo {
+    display: flex;
+    align-items: center;
+    text-align: left;
+    width: 100%;
+    padding: 12px 14px;
+    margin-bottom: 14px;
+    gap: 12px;
+    font: 600 15px/1.5 system-ui, sans-serif;
+    color: #163c75;
+    background: #f0f6ff;
+    border: 1px solid #d5e4fb;
+    border-radius: 12px;
+    cursor: pointer;
+    &:hover { border-color: #88afea; }
+    .anticon { color: #2c62be; font-size: 24px; }
+  }
+  .bio-help-example {
+    padding: 12px 14px;
+    border: 1px solid #dfe7f1;
+    border-radius: 10px;
+    margin-bottom: 22px;
+    summary { cursor: pointer; color: #253e62; font-weight: 600; }
+    p { margin: 10px 0; }
+  }
+  @media (max-height: 480px) {
+    .ant-drawer-body { display: block; overflow: auto; }
+    .bio-help-list { overflow: visible; }
+  }
+}

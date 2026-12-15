@@ -71,28 +71,28 @@ export default function TaskPlanEditor({ open, load, save, close }: {
   const currentPlan = context?.pending_proposal?.plan || context?.plan;
   return <Modal title="Edit task plan" open={open} onCancel={close} maskClosable={!busy} footer={[
     <Button key="cancel" onClick={close} disabled={busy}>Cancel</Button>,
-    <Button key="save" type="primary" loading={busy} disabled={!context || !title.trim() || !lines(steps).length}
+    <Button data-bio-help="canvas.savePlan" key="save" type="primary" loading={busy} disabled={!context || !title.trim() || !lines(steps).length}
       onClick={() => void submit()}>Save plan</Button>,
   ]}>
     <p>Edit this round's work only. Saving does not start execution or change existing results.</p>
     {!context && !error && <Spin />}
     {error && <Alert type="error" message={error} showIcon />}
     {context && <div style={{ display: 'grid', gap: 12 }}>
-      <label>Task name<Input value={title} onChange={e => setTitle(e.target.value)} /></label>
-      <label>This round's plan<Input.TextArea rows={6} value={steps} onChange={e => setSteps(e.target.value)} placeholder="One step per line" /></label>
-      <label>Skills<Input.TextArea rows={2} value={skills} onChange={e => setSkills(e.target.value)} placeholder="Skill locations, one per line (optional)" /></label>
-      <label>Input paths<Input.TextArea rows={3} value={inputs} onChange={e => setInputs(e.target.value)}
+      <label>Task name<Input data-bio-help="canvas.name" value={title} onChange={e => setTitle(e.target.value)} /></label>
+      <label>This round's plan<Input.TextArea data-bio-help="canvas.steps" rows={6} value={steps} onChange={e => setSteps(e.target.value)} placeholder="One step per line" /></label>
+      <label>Skills<Input.TextArea data-bio-help="canvas.skills" rows={2} value={skills} onChange={e => setSkills(e.target.value)} placeholder="Skill locations, one per line (optional)" /></label>
+      <label>Input paths<Input.TextArea data-bio-help="canvas.inputPaths" rows={3} value={inputs} onChange={e => setInputs(e.target.value)}
         placeholder="One exact file/folder path per line, e.g. outputs/T024_.../objects/result.rds" />
         <small>Use project paths, not task descriptions. These paths determine dependency links.</small></label>
-      <label>Expected output paths<Input.TextArea rows={3} value={expectedOutputs} onChange={e => setExpectedOutputs(e.target.value)}
+      <label>Expected output paths<Input.TextArea data-bio-help="canvas.expected" rows={3} value={expectedOutputs} onChange={e => setExpectedOutputs(e.target.value)}
         placeholder="Main files/folders relative to the task results folder, e.g. report.md or tables/summary.csv" />
         <small>Planned deliverables, not files already generated. Leave empty if not recorded.</small></label>
       {currentPlan?.execution_semantics && <details>
-        <summary>Execution contract · explicit requirements and assumptions</summary>
+        <summary data-bio-help="canvas.contract">Execution contract · explicit requirements and assumptions</summary>
         <p>Requirements are instructions, not verified scientific facts. Saving changes the Plan only; Run approval is still required.</p>
-        <label>Explicit requirements<Input.TextArea rows={3} value={requirements}
+        <label>Explicit requirements<Input.TextArea data-bio-help="canvas.requirements" rows={3} value={requirements}
           onChange={e => setRequirements(e.target.value)} placeholder="One explicit requirement per line" /></label>
-        <label>Assumptions to check<Input.TextArea rows={3} value={assumptions}
+        <label>Assumptions to check<Input.TextArea data-bio-help="canvas.assumptions" rows={3} value={assumptions}
           onChange={e => setAssumptions(e.target.value)} placeholder="Unverified until supported by evidence" /></label>
         <label>Permitted implementation adjustments<Checkbox.Group value={adjustments}
           onChange={values => setAdjustments(values.map(String))}
@@ -101,10 +101,10 @@ export default function TaskPlanEditor({ open, load, save, close }: {
         <p>Sample populations, endpoints, units and scientific models are not silently changeable under these permissions.</p>
         {!!currentPlan?.evidence_sources?.length && <small>{currentPlan.evidence_sources.length} evidence references preserved. Sources are checked by the server.</small>}
       </details>}
-      <details><summary>Result placement and file changes (optional)</summary>
-        <label>Subfolder<Input value={directory} onChange={e => setDirectory(e.target.value)} placeholder="Empty means the task folder" /></label>
-        <label>Replace files<Input.TextArea value={replace} onChange={e => setReplace(e.target.value)} placeholder="Exact paths relative to the task folder, one per line" /></label>
-        <label>Remove files<Input.TextArea value={remove} onChange={e => setRemove(e.target.value)} placeholder="Exact paths relative to the task folder, one per line" /></label>
+      <details><summary data-bio-help="canvas.placement">Result placement and file changes (optional)</summary>
+        <label>Subfolder<Input data-bio-help="canvas.folder" value={directory} onChange={e => setDirectory(e.target.value)} placeholder="Empty means the task folder" /></label>
+        <label>Replace files<Input.TextArea data-bio-help="canvas.replace" value={replace} onChange={e => setReplace(e.target.value)} placeholder="Exact paths relative to the task folder, one per line" /></label>
+        <label>Remove files<Input.TextArea data-bio-help="canvas.removeFiles" value={remove} onChange={e => setRemove(e.target.value)} placeholder="Exact paths relative to the task folder, one per line" /></label>
         <p>Existing files are backed up. Removing text from the plan does not delete files.</p>
       </details>
     </div>}

@@ -48,15 +48,15 @@ export default function CodexConnectionLogin({providerId, provider, onChanged, o
   return <Space direction="vertical" style={{width:'100%'}}>
     <Space wrap><Tag color={loggedIn ? 'green' : 'default'}>
       {loggedIn ? 'Credentials available' : 'Sign-in required'}</Tag>
-      <Button disabled={disabled || working || running} onClick={() => void act('login')}>Sign in with Codex</Button>
-      {running ? <Button disabled={working} onClick={() => void act('cancel')}>Cancel login</Button> : null}
-      {loggedIn ? <Button danger disabled={disabled || working || running} onClick={() => Modal.confirm({
+      <Button data-bio-help="settings.codexSignIn" disabled={disabled || working || running} onClick={() => void act('login')}>Sign in with Codex</Button>
+      {running ? <Button data-bio-help="settings.cancelLogin" disabled={working} onClick={() => void act('cancel')}>Cancel login</Button> : null}
+      {loggedIn ? <Button data-bio-help="settings.logout" danger disabled={disabled || working || running} onClick={() => Modal.confirm({
         title:'Log out Codex?', content:'This affects connections sharing this account. Active requests may fail.',
         onOk:() => act('logout'), okText:'Logout',
       })}>Logout</Button> : null}
     </Space>
     {running ? <Alert type="info" showIcon message="Complete sign-in" description={<>
-      {login?.verification_url ? <Typography.Link href={login.verification_url} target="_blank" rel="noreferrer">Open official sign-in page</Typography.Link> : null}
+      {login?.verification_url ? <Typography.Link data-bio-help="settings.codexAuthorize" href={login.verification_url} target="_blank" rel="noreferrer">Open official sign-in page</Typography.Link> : null}
       {(login?.log_tail || []).slice(-4).map((line, i) => <div key={i}>{line}</div>)}
     </>} /> : null}
     {error || login?.error ? <Alert type="warning" showIcon message={error || login?.error} /> : null}

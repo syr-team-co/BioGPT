@@ -1,7 +1,7 @@
 import React, { memo, useState } from "react";
 import apis from "../../../apis";
 import { createDeleteFileFolderDTO } from "../../../apis/creator";
-import { Button, Modal, Tooltip, type TreeDataNode } from "antd";
+import { Button, Modal, type TreeDataNode } from "antd";
 import { DeleteOutlined } from "@ant-design/icons";
 import RenameEntryButton from './RenameEntryButton';
 
@@ -34,17 +34,16 @@ const TreeTitle = (props: ITreeTitleProps) => {
           {nodeTitle}
         </span>
 
-        <span className="file-tree-node__actions" onClick={(e) => e.stopPropagation()}>
+        <span className="file-tree-node__actions" title="" onClick={(e) => e.stopPropagation()}>
           <RenameEntryButton path={nodePath} name={nodeTitle} onChanged={refreshFileList} />
-          <Tooltip title="Delete File">
-            <Button
-              className="file-tree-action-btn danger"
-              icon={<DeleteOutlined />}
-              type="text"
-              size="small"
-              onClick={() => setIsModalOpen(true)}
-            />
-          </Tooltip>
+          <Button
+            data-bio-help="files.deleteFile" aria-label="Delete file"
+            className="file-tree-action-btn danger"
+            icon={<DeleteOutlined />}
+            type="text"
+            size="small"
+            onClick={() => setIsModalOpen(true)}
+          />
         </span>
       </div>
 

@@ -30,7 +30,7 @@
 .ant-menu-horizontal > .ant-menu-item:hover {
   color: #1890ff !important;
 }
-.ant-menu-horizontal > .ant-menu-item::after,
+.ant-menu-horizontal > .ant-menu-item:hover::after,
 .ant-menu-horizontal > .ant-menu-item-selected::after {
   border-bottom-color: #1890ff !important;
 }
@@ -95,20 +95,20 @@
 }
 
 /* Button */
-.ant-btn-default {
+.ant-btn-default:not(:disabled):not(.ant-btn-disabled):not(.ant-btn-dangerous) {
   background: #ffffff !important;
   border-color: #d9d9d9 !important;
   color: #333 !important;
 }
-.ant-btn-default:hover {
+.ant-btn-default:not(:disabled):not(.ant-btn-disabled):not(.ant-btn-dangerous):hover {
   border-color: #1890ff !important;
   color: #1890ff !important;
 }
-.ant-btn-primary {
+.ant-btn-primary:not(:disabled):not(.ant-btn-disabled):not(.ant-btn-dangerous) {
   background: #1890ff !important;
   border-color: #1890ff !important;
 }
-.ant-btn-primary:hover {
+.ant-btn-primary:not(:disabled):not(.ant-btn-disabled):not(.ant-btn-dangerous):hover {
   background: #40a9ff !important;
   border-color: #40a9ff !important;
 }

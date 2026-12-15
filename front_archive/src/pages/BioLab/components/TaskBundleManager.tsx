@@ -78,7 +78,7 @@ export default function TaskBundleManager({ apiBaseUrl, projectPath }: { apiBase
   });
   const mergeReady = [mergeTarget, mergeSource].every((id) => !!id && mergeOptions.some((o) => o.value === id && !o.disabled));
   const renderList = (deleted: boolean) => <List size="small" loading={busy || loading} dataSource={tasks.filter((t) => !!t.deleted === deleted && !t.merged_into_action_id)} renderItem={(t: any) => <List.Item actions={deleted ? [
-    <Button key="restore" size="small" onClick={async () => {
+    <Button data-bio-help="canvas.restoreTask" key="restore" size="small" onClick={async () => {
       try { const receipt = await req(`/${encodeURIComponent(t.action_id)}/restore`, 'POST'); await refresh(); message.success(receipt.authority === 'mapcore' ? "Restore queued. Track progress in File history." : "Task and folder restored"); }
       catch (e) { message.error(String(e)); }
     }}>Restore</Button>,
@@ -87,7 +87,7 @@ export default function TaskBundleManager({ apiBaseUrl, projectPath }: { apiBase
       description={<><div>{t.root_dir}</div><div>v{t.delivery_version || 1}</div>{t.merged_sources?.length > 0 && <div>Merged {t.merged_sources.map((s: any) => s.task_no).join(", ")}  · Combined results need review</div>}{t.file_error && <div>{t.file_error}</div>}</>} />
   </List.Item>} />;
   return <>
-    <Button type="text" size="small" onClick={() => setOpen(true)}>Task files</Button>
+    <Button data-bio-help="canvas.taskFiles" type="text" size="small" onClick={() => setOpen(true)}>Task files</Button>
     <Modal title="Task files" open={open} width={720} onCancel={() => setOpen(false)} footer={null}>
       <Tabs items={[
         { key: 'tasks', label: "Project tasks", children: renderList(false) },
@@ -97,7 +97,7 @@ export default function TaskBundleManager({ apiBaseUrl, projectPath }: { apiBase
           <Select loading={loading} style={{ width: '100%' }} showSearch optionFilterProp="label" placeholder="Primary task to keep" value={mergeTarget} onChange={setMergeTarget} options={mergeOptions.filter((o) => o.value !== mergeSource)} />
           <Select loading={loading} style={{ width: '100%' }} showSearch optionFilterProp="label" placeholder="Continuation task to merge" value={mergeSource} onChange={setMergeSource} options={mergeOptions.filter((o) => o.value !== mergeTarget)} />
           <Input aria-label="Reason for merging" value={mergeReason} onChange={(e) => setMergeReason(e.target.value)} />
-          <Button loading={busy} disabled={!mergeReady || !mergeReason.trim()} onClick={async () => {
+          <Button data-bio-help="canvas.merge" loading={busy} disabled={!mergeReady || !mergeReason.trim()} onClick={async () => {
             setBusy(true);
             try {
               const target = tasks.find((t) => t.action_id === mergeTarget);

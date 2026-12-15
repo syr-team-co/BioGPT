@@ -1,4 +1,4 @@
-import { Button, Input, message, Modal, Tooltip, TreeDataNode } from "antd";
+import { Button, Input, message, Modal, TreeDataNode } from "antd";
 import React, { memo, useRef, useState } from "react";
 import apis from "../../../apis";
 import {
@@ -152,45 +152,38 @@ const TreeTitleWithMenu = ({
           {nodeTitle}
         </span>
 
-        {failed && <Button size="small" type="link" danger onClick={e => {
+        {failed && <Button data-bio-help="files.refreshFolder" size="small" type="link" danger onClick={e => {
           e.stopPropagation();
           void refreshContents();
         }}>Retry</Button>}
-        <span className="file-tree-node__actions" onClick={(e) => e.stopPropagation()}>
-          <Tooltip title="Refresh folder">
-            <Button type="text" size="small" className="file-tree-action-btn" aria-label="Refresh folder"
-              icon={<ReloadOutlined />} onClick={refreshContents} />
-          </Tooltip>
+        <span className="file-tree-node__actions" title="" onClick={(e) => e.stopPropagation()}>
+          <Button data-bio-help="files.refreshFolder" type="text" size="small" className="file-tree-action-btn" aria-label="Refresh folder"
+            icon={<ReloadOutlined />} onClick={refreshContents} />
           <RenameEntryButton path={nodePath} name={nodeTitle} onChanged={refreshFileList} />
-          <Tooltip title="Upload File">
-            <Button
-              className="file-tree-action-btn"
-              icon={<FileAddOutlined />}
-              type="text"
-              size="small"
-              onClick={() => handlePressIcons(IconType.UPLOAD_FILE)}
-            />
-          </Tooltip>
-
-          <Tooltip title="Create Folder">
-            <Button
-              className="file-tree-action-btn"
-              icon={<FolderAddOutlined />}
-              type="text"
-              size="small"
-              onClick={() => handlePressIcons(IconType.NEW_FOLDER)}
-            />
-          </Tooltip>
-
-          <Tooltip title="Delete Folder">
-            <Button
-              className="file-tree-action-btn danger"
-              icon={<DeleteOutlined />}
-              type="text"
-              size="small"
-              onClick={() => handlePressIcons(IconType.DELETE)}
-            />
-          </Tooltip>
+          <Button
+            data-bio-help="files.uploadHere" aria-label="Upload files to this folder"
+            className="file-tree-action-btn"
+            icon={<FileAddOutlined />}
+            type="text"
+            size="small"
+            onClick={() => handlePressIcons(IconType.UPLOAD_FILE)}
+          />
+          <Button
+            data-bio-help="files.newSubfolder" aria-label="Create subfolder"
+            className="file-tree-action-btn"
+            icon={<FolderAddOutlined />}
+            type="text"
+            size="small"
+            onClick={() => handlePressIcons(IconType.NEW_FOLDER)}
+          />
+          <Button
+            data-bio-help="files.deleteFolder" aria-label="Delete folder"
+            className="file-tree-action-btn danger"
+            icon={<DeleteOutlined />}
+            type="text"
+            size="small"
+            onClick={() => handlePressIcons(IconType.DELETE)}
+          />
         </span>
       </div>
 
@@ -200,6 +193,7 @@ const TreeTitleWithMenu = ({
             <div>
               <div style={{ marginBottom: "8px" }}>Create folder in: {nodePath}</div>
               <Input
+                data-bio-help="files.newSubfolder" aria-label="Subfolder name"
                 value={inputValue}
                 onChange={(e) => setInputValue(e.target.value)}
                 placeholder="Folder name"

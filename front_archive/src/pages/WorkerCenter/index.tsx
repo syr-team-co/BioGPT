@@ -2161,7 +2161,7 @@ Examples:
         <Typography.Text type="secondary">
           View, edit, create or download Skills here. Skill changes are saved immediately; built-in Skills are read-only.
         </Typography.Text>
-        <Button icon={<ReloadOutlined />} onClick={() => refreshWorkerSkills(editingWorker)}
+        <Button data-bio-help="hub.refreshSkills" icon={<ReloadOutlined />} onClick={() => refreshWorkerSkills(editingWorker)}
           disabled={skillsLoading || skillCardsLoading}>Refresh</Button>
       </div>
           <Tabs
@@ -2169,6 +2169,7 @@ Examples:
             items={[
               {
                 key: 'existing',
+                help: 'hub.existingSkills',
                 label: workerSkills[editingWorker.id] ? `Existing (${workerSkills[editingWorker.id].length})` : 'Existing',
                 children: (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -2204,6 +2205,7 @@ Examples:
                       }
                       extra={
                         <Button
+                          data-bio-help="hub.activateSkill"
                           size="small"
                           onClick={() => handlePromoteSkillCard(editingWorker.id, card.id)}
                           loading={promotingSkillCardKey === `${editingWorker.id}:${card.id}`}
@@ -2241,6 +2243,7 @@ Examples:
               },
               {
                 key: 'create',
+                help: 'hub.createSkill',
                 label: 'Create',
                 children: (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -2288,7 +2291,7 @@ Examples:
                 <Form.Item label="Pitfalls / Checks (one per line)" name="pitfalls">
                   <Input.TextArea rows={2} />
                 </Form.Item>
-                <Button type="primary" onClick={handleCreateSkillCard} loading={creatingSkillCard}>Create Draft</Button>
+                <Button data-bio-help="hub.draftSkill" type="primary" onClick={handleCreateSkillCard} loading={creatingSkillCard}>Create Draft</Button>
               </Form>
             </Card>
                   </div>
@@ -2296,6 +2299,7 @@ Examples:
               },
               {
                 key: 'download',
+                help: 'hub.downloadSkill',
                 label: 'Download',
                 children: (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -2305,6 +2309,7 @@ Examples:
                   Paste a ClawHub link, install command, prompt, owner/skill, or slug. Example: https://clawhub.ai/pskoett/self-improving-agent
                 </Typography.Paragraph>
                 <Input.TextArea
+                  data-bio-help="hub.skillSource"
                   rows={3}
                   value={clawHubSkillInput}
                   onChange={(e) => setClawHubSkillInput(e.target.value)}
@@ -2312,12 +2317,14 @@ Examples:
                 />
                 <Space wrap>
                   <Input
+                    data-bio-help="hub.skillVersion"
                     style={{ width: 140 }}
                     value={clawHubSkillTag}
                     onChange={(e) => setClawHubSkillTag(e.target.value)}
                     placeholder="tag"
                   />
                   <Button
+                    data-bio-help="hub.importSkill"
                     type="primary"
                     loading={importingClawHubSkill}
                     disabled={!clawHubSkillInput.trim()}
@@ -2331,7 +2338,9 @@ Examples:
                   </div>
                 ),
               },
-            ]}
+            ].map(({ key, label, help, children }) => ({
+              key, label: <span data-bio-help={help}>{label}</span>, children,
+            }))}
           />
     </section>
   ) : <Typography.Text type="secondary">Create the Specialist profile first, then manage its Skills here.</Typography.Text>;
@@ -2348,6 +2357,7 @@ Examples:
         <Space wrap>
           {!showOverview && <PageTour id="manage" />}
           <Input.Search
+            data-bio-help="hub.search"
             allowClear
             placeholder="Search by Specialist name/type/environment..."
             style={{ width: 'min(320px, 75vw)' }}
@@ -2362,10 +2372,10 @@ Examples:
             }}
             onSearch={(value) => fetchSavedWorkers(value)}
           />
-          <Button type="primary" icon={<RobotOutlined />} onClick={openCreateWorker} disabled={loading}>
+          <Button data-bio-help="hub.new" type="primary" icon={<RobotOutlined />} onClick={openCreateWorker} disabled={loading}>
             New Specialist
           </Button>
-          <Button icon={<ReloadOutlined />} onClick={() => fetchSavedWorkers(query)} disabled={loading}>
+          <Button data-bio-help="hub.refresh" icon={<ReloadOutlined />} onClick={() => fetchSavedWorkers(query)} disabled={loading}>
             Refresh
           </Button>
         </Space>
@@ -2431,7 +2441,7 @@ Examples:
                 extra={<Tag color="blue">{item.worker_type || 'unknown'}</Tag>}
               >
                 <Space wrap style={{ marginBottom: 10 }}>
-                  <Tag color={snapshotTag.color}>
+                  <Tag data-bio-help="hub.snapshotState" color={snapshotTag.color}>
                     <CloudServerOutlined /> {snapshotTag.text}
                   </Tag>
                   {item.is_saved ? <Tag color="processing">Saved</Tag> : <Tag>Not Saved</Tag>}
@@ -2476,7 +2486,7 @@ Examples:
 
 
                 <div className="worker-card-block">
-                  <span className="label">SOUL.md Persona</span>
+                  <span className="label" data-bio-help="hub.persona">SOUL.md Persona</span>
                   <Typography.Paragraph
                     ellipsis={{ rows: 3, expandable: true, symbol: 'more' }}
                     style={{ marginBottom: 0 }}
@@ -2486,26 +2496,23 @@ Examples:
                 </div>
 
                 <div className="worker-card-actions">
-                  <Tooltip title="Open the Specialist management session for packages, environment checks, and core files">
-                    <Button icon={<ExperimentOutlined />} onClick={() => openTrainDrawer(item)} disabled={isSavingSnapshot} style={{ color: '#7c3aed', borderColor: '#7c3aed' }}>
-                      Manage
-                    </Button>
-                  </Tooltip>
-                  <Button icon={<EditOutlined />} onClick={() => openEditWorker(item)} disabled={isSavingSnapshot}>
+                  <Button data-bio-help="hub.manage" icon={<ExperimentOutlined />} onClick={() => openTrainDrawer(item)} disabled={isSavingSnapshot} style={{ color: '#7c3aed', borderColor: '#7c3aed' }}>
+                    Manage
+                  </Button>
+                  <Button data-bio-help="hub.edit" icon={<EditOutlined />} onClick={() => openEditWorker(item)} disabled={isSavingSnapshot}>
                     Edit
                   </Button>
-                  <Tooltip title="Save the current Specialist container as a reproducible environment version">
-                    <Button
-                      icon={<HddOutlined />}
-                      onClick={() => saveWorkerSnapshot(item)}
-                      loading={isSavingSnapshot}
-                      disabled={isSavingSnapshot}
-                      type={needsSnapshotSave ? 'primary' : 'default'}
-                      danger={needsSnapshotSave}
-                    >
-                      Save
-                    </Button>
-                  </Tooltip>
+                  <Button
+                    data-bio-help="hub.snapshot"
+                    icon={<HddOutlined />}
+                    onClick={() => saveWorkerSnapshot(item)}
+                    loading={isSavingSnapshot}
+                    disabled={isSavingSnapshot}
+                    type={needsSnapshotSave ? 'primary' : 'default'}
+                    danger={needsSnapshotSave}
+                  >
+                    Save
+                  </Button>
                   <Popconfirm
                     title="Delete this Specialist profile?"
                     description="This removes the compatibility record, local snapshot image, and recipe files. Project instances must be reviewed separately."
@@ -2513,7 +2520,7 @@ Examples:
                     cancelText="Cancel"
                     onConfirm={() => handleDeleteWorker(item.id)}
                   >
-                    <Button danger icon={<DeleteOutlined />} loading={deletingWorkerId === item.id} disabled={loading || isSavingSnapshot}>
+                    <Button data-bio-help="hub.delete" danger icon={<DeleteOutlined />} loading={deletingWorkerId === item.id} disabled={loading || isSavingSnapshot}>
                       Delete
                     </Button>
                   </Popconfirm>
@@ -2536,10 +2543,10 @@ Examples:
         destroyOnClose
         extra={
           <Space>
-            <Button onClick={closeWorkerEditor} disabled={workerEditSaving}>
+            <Button data-bio-help="hub.closeEditor" onClick={closeWorkerEditor} disabled={workerEditSaving}>
               Cancel
             </Button>
-            <Button type="primary" icon={<SaveOutlined />} loading={workerEditSaving} onClick={handleSaveWorker}>
+            <Button data-bio-help={creatingWorker ? 'hub.create' : 'hub.saveProfile'} type="primary" icon={<SaveOutlined />} loading={workerEditSaving} onClick={handleSaveWorker}>
               {creatingWorker ? 'Create' : 'Save'}
             </Button>
           </Space>
@@ -2550,7 +2557,7 @@ Examples:
             items={[
               ...(editingWorker ? [{
                 key: 'workspace',
-                label: 'Workspace',
+                label: <span data-bio-help="hub.workspace">Workspace</span>,
                 children: (
                   <SpecialistWorkspaceEditor
                     apiBaseUrl={API_BASE_URL}
@@ -2560,7 +2567,7 @@ Examples:
               }] : []),
               {
                 key: 'basic',
-                label: 'Identity / SOUL.md',
+                label: <span data-bio-help="hub.identity">Identity / SOUL.md</span>,
                 forceRender: true,
                 children: (
                   <>
@@ -2569,17 +2576,18 @@ Examples:
                       name="worker_name"
                       rules={[{ required: true, message: 'Specialist name is required' }]}
                     >
-                      <Input placeholder="Python QC Analyst" />
+                      <Input data-bio-help="hub.name" placeholder="Python QC Analyst" />
                     </Form.Item>
                     <Form.Item
                       label="Specialist Type"
                       name="worker_type"
                       rules={[{ required: true, message: 'Specialist type is required' }]}
                     >
-                      <Input placeholder="python_qc_worker" />
+                      <Input data-bio-help="hub.type" placeholder="python_qc_worker" />
                     </Form.Item>
                     <Form.Item label="Existing Docker Image Tag (advanced)" name="docker_image_id">
                       <Select
+                        data-bio-help="hub.image"
                         allowClear
                         showSearch
                         loading={dockerImagesLoading}
@@ -2603,21 +2611,22 @@ Examples:
                       Optional advanced override. Empty means use <code>biolab-base:latest</code> until the card's Save action creates an environment snapshot.
                     </Typography.Text>
                     <Form.Item label="Saved" name="is_saved" valuePropName="checked" style={{ marginTop: 16 }}>
-                      <Switch />
+                      <Switch data-bio-help="hub.saved" />
                     </Form.Item>
                     <Form.Item label="SOUL.md / Persona" name="persona_prompt">
-                      <Input.TextArea rows={12} placeholder="Describe this Specialist's role, preferred libraries, working style, constraints, and acceptance criteria." />
+                      <Input.TextArea data-bio-help="hub.persona" rows={12} placeholder="Describe this Specialist's role, preferred libraries, working style, constraints, and acceptance criteria." />
                     </Form.Item>
                   </>
                 ),
               },
               {
                 key: 'tool-notes',
-                label: 'TOOLS.md',
+                label: <span data-bio-help="hub.tools">TOOLS.md</span>,
                 children: (
                   <>
                     <Form.Item label="TOOLS.md" name="tool_notes">
                       <Input.TextArea
+                        data-bio-help="hub.tools"
                         rows={14}
                         disabled={workerEditSaving || editDocumentStatus.tool_notes !== 'ready'}
                         placeholder={editDocumentStatus.tool_notes === 'loading' ? 'Loading TOOLS.md…' : 'Verified environment facts: installed tools, package versions, paths and runtime limitations.'}
@@ -2632,17 +2641,17 @@ Examples:
               },
               {
                 key: 'experience',
-                label: 'MEMORY.md',
+                label: <span data-bio-help="hub.memory">MEMORY.md</span>,
                 children: (
                   <Form.Item label="MEMORY.md" name="experience_pack">
-                    <Input.TextArea rows={18} disabled={workerEditSaving || editDocumentStatus.experience_pack !== 'ready'}
+                    <Input.TextArea data-bio-help="hub.memory" rows={18} disabled={workerEditSaving || editDocumentStatus.experience_pack !== 'ready'}
                       placeholder={editDocumentStatus.experience_pack === 'error' ? 'MEMORY.md could not be loaded. Reopen the editor to retry.' : editDocumentStatus.experience_pack === 'loading' ? 'Loading MEMORY.md…' : 'Specialist MEMORY.md / governed long-term notes.'} />
                   </Form.Item>
                 ),
               },
               {
                 key: 'registries',
-                label: 'Skills',
+                label: <span data-bio-help="hub.skills">Skills</span>,
                 children: skillManagementPanel,
               },
             ]}
@@ -2696,11 +2705,9 @@ Examples:
                 Stop
               </Button>
             </Tooltip>
-            <Tooltip title="Persist current environment via docker commit">
-              <Button icon={<HddOutlined />} size="small" onClick={handleTrainSnapshot} disabled={!trainWorker}>
-                Save Snapshot
-              </Button>
-            </Tooltip>
+            <Button data-bio-help="hub.snapshot" icon={<HddOutlined />} size="small" onClick={handleTrainSnapshot} disabled={!trainWorker}>
+              Save Snapshot
+            </Button>
           </Space>
         }
       >
@@ -2880,6 +2887,7 @@ Examples:
                 </Tooltip>
               </Upload>
               <Input.TextArea
+                data-bio-help="hub.chat"
                 value={trainInput}
                 onChange={(e) => setTrainInput(e.target.value)}
                 placeholder={trainAgentSessionMode ? "Install a package, inspect the environment, or update AGENTS.md / TOOLS.md..." : "Install scanpy / Is Seurat installed? / Update TOOLS.md..."}
@@ -2892,6 +2900,7 @@ Examples:
               />
               {trainHasRunningJob ? (
                 <Button
+                  data-bio-help="hub.stop"
                   danger
                   icon={<StopOutlined />}
                   onClick={handleTrainStop}
@@ -2903,6 +2912,7 @@ Examples:
                 </Button>
               ) : (
                 <Button
+                  data-bio-help="hub.send"
                   type="primary"
                   onClick={handleTrainSend}
                   disabled={trainSending || trainAttachmentUploading || (!trainInput.trim() && trainAttachments.length === 0)}
@@ -2998,6 +3008,7 @@ Examples:
               Cancel
             </Button>
             <Button
+              data-bio-help="hub.saveSkill"
               type="primary"
               onClick={handleUpdateWorkerSkill}
               loading={editingSkillKey === (editingSkillWorker && editingSkill ? `${editingSkillWorker.id}:${editingSkill.id}` : null)}
@@ -3034,14 +3045,14 @@ Examples:
           </Form.Item>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 16 }}>
             <Form.Item label="Enabled" name="enabled" valuePropName="checked">
-              <Switch />
+              <Switch data-bio-help="hub.enableSkill" />
             </Form.Item>
             <Form.Item label="Visible To Specialist" name="visible_to_worker" valuePropName="checked">
-              <Switch />
+              <Switch data-bio-help="hub.showSkill" />
             </Form.Item>
           </div>
           <Form.Item label="Prompt Markdown" name="prompt_markdown">
-            <Input.TextArea rows={12} />
+            <Input.TextArea data-bio-help="hub.skillInstructions" rows={12} />
           </Form.Item>
           <Form.Item label="Examples Markdown" name="examples_markdown">
             <Input.TextArea rows={8} />

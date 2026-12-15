@@ -31,7 +31,7 @@ export default function TaskPhaseContent({ action, compact = false, onShowToolCa
   return <div data-task-content={state.phase} style={{ display: 'grid', gap: compact ? 6 : 10, minWidth: 0, color: '#334155', lineHeight: 1.5 }}>
     {state.phase === 'during' && <div data-testid="task-current-status"><strong>Current status</strong><div>{state.label}</div></div>}
     {(state.phase === 'before' || state.phase === 'during') && <div>
-      <strong>Task plan</strong>
+      <span data-bio-help="canvas.plan"><strong>Task plan</strong></span>
       {compact ? text(steps[0] || '') : <>
         <ol style={{ paddingLeft: 20, margin: '6px 0 0', display: 'grid', gap: 6 }}>
           {(expanded ? steps : steps.slice(0, 3)).map((step, i) => <li key={i}><TaskText text={step} limit={220} /></li>)}
@@ -45,7 +45,7 @@ export default function TaskPhaseContent({ action, compact = false, onShowToolCa
     </div>}
     {state.phase === 'before' && <div data-testid="task-plan-inputs" className="nodrag nopan"
       style={{ minWidth: 0 }} onClick={event => event.stopPropagation()}>
-      <strong>Input</strong>
+      <span data-bio-help="canvas.inputs"><strong>Input</strong></span>
       {!inputs.length ? <div style={{ color: '#64748b' }}>No inputs specified.</div> : compact ? <details>
         <summary style={{ cursor: 'pointer' }}>{inputs.length} {inputs.length === 1 ? 'source' : 'sources'}</summary>
         <div className="nowheel" style={{ maxHeight: 180, overflowY: 'auto', overflowWrap: 'anywhere' }}>
@@ -55,7 +55,7 @@ export default function TaskPhaseContent({ action, compact = false, onShowToolCa
     </div>}
     {state.phase === 'before' && <div data-testid="task-plan-expected-outputs" className="nodrag nopan"
       style={{ minWidth: 0 }} onClick={event => event.stopPropagation()}>
-      <strong>Expected Output</strong>
+      <span data-bio-help="canvas.expected"><strong>Expected Output</strong></span>
       {!expectedOutputs.length ? <div style={{ color: '#64748b' }}>No expected outputs recorded.</div> : compact ? <details>
         <summary style={{ cursor: 'pointer' }}>{expectedOutputs.length} planned {expectedOutputs.length === 1 ? 'output' : 'outputs'}</summary>
         <div className="nowheel" style={{ maxHeight: 180, overflowY: 'auto', overflowWrap: 'anywhere' }}>
@@ -67,7 +67,7 @@ export default function TaskPhaseContent({ action, compact = false, onShowToolCa
       apiBaseUrl={apiBaseUrl} projectPath={projectPath} />}
     {!compact && action.execution_semantics && <details data-testid="task-execution-semantics" className="nodrag nopan"
       onClick={event => event.stopPropagation()}>
-      <summary>Execution contract · requirements and assumptions</summary>
+      <summary data-bio-help="canvas.contract">Execution contract · requirements and assumptions</summary>
       <strong>Explicit requirements</strong>
       <ul>{action.execution_semantics.requirements.map((r, i) => <li key={i}>{r.text}
         {r.source_quote && <small style={{ display: 'block', color: '#64748b' }}>Source: {r.source_quote}</small>}</li>)}</ul>
@@ -81,7 +81,7 @@ export default function TaskPhaseContent({ action, compact = false, onShowToolCa
       <strong>Summary</strong>
       {text(action.status === 'completed' ? taskResultSummary(action) : taskFailureReason(action))}
     </div>}
-    {state.phase === 'after' && onShowToolCalls && <Button type="link" size="small" className="nodrag nopan"
+    {state.phase === 'after' && onShowToolCalls && <Button data-bio-help="canvas.tools" type="link" size="small" className="nodrag nopan"
       style={{ padding: 0, justifySelf: 'start', height: 'auto' }} onClick={event => { event.stopPropagation(); onShowToolCalls(); }}>View Tool Calls</Button>}
   </div>;
 }

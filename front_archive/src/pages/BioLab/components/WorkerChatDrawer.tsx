@@ -320,19 +320,17 @@ const WorkerChatDrawer = ({
       styles={{ body: { display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden', padding: 'clamp(12px, 2vw, 28px)', fontSize: 16, lineHeight: 1.75 } }}
       extra={(
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <Tooltip title="Clear only this Specialist chat history. Project state is untouched.">
-            <span>
-              <Button
-                danger
-                icon={<DeleteOutlined />}
-                onClick={clearChat}
-                disabled={!workerType || !onClearChat || isBusy || chatMessages.length === 0}
-              >
-                Clear chat
-              </Button>
-            </span>
-          </Tooltip>
           <Button
+            data-bio-help="canvas.clearChat"
+            danger
+            icon={<DeleteOutlined />}
+            onClick={clearChat}
+            disabled={!workerType || !onClearChat || isBusy || chatMessages.length === 0}
+          >
+            Clear chat
+          </Button>
+          <Button
+            data-bio-help="canvas.refreshChat"
             icon={<SyncOutlined spin={!!session?.loading} />}
             onClick={onRefresh}
             disabled={!workerType || isBusy}
@@ -565,9 +563,8 @@ const WorkerChatDrawer = ({
               }}
               disabled={!!session?.sending || attachmentUploading || !onUploadAttachment || attachments.length >= 8}
             >
-              <Tooltip title="Attach image, PDF, Word, table, or text file">
-                <Button size="large" icon={<PaperClipOutlined />} loading={attachmentUploading} aria-label="Attach file" />
-              </Tooltip>
+              <Button data-bio-help="canvas.attach" size="large" icon={<PaperClipOutlined />}
+                loading={attachmentUploading} aria-label="Attach file" />
             </Upload>
           </SpecialistChatComposer>
           {session?.error && (

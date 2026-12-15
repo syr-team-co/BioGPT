@@ -257,6 +257,7 @@ export interface PlanGraphProps {
   onToggleCollapse: () => void;
   renderPlanDetails: (node: any) => React.ReactNode;
   canvasMode?: boolean;
+  emptyCanvas?: React.ReactNode;
 }
 
 // ── Density config ────────────────────────────────────────────────────────────
@@ -884,17 +885,17 @@ const TaskFlowNode: React.FC<NodeProps> = ({ data, dragging }) => {
           {graphDensity !== 'mini' && cardAction && <div className="task-card-content" style={{ marginTop: 10, minWidth: 0 }} onClick={e => e.stopPropagation()}>
             <TaskPhaseContent compact action={cardAction} onShowToolCalls={() => onNodeClick?.(node)}
               projectPath={ctx.projectPath} apiBaseUrl={ctx.apiBaseUrl} onOpenInput={ctx.onOpenInput} />
-            {taskCardState(cardAction).phase === 'after' && <Button className="nodrag nopan" type="link" size="small" onClick={openDetails}
+            {taskCardState(cardAction).phase === 'after' && <Button data-bio-help="canvas.inputs" className="nodrag nopan" type="link" size="small" onClick={openDetails}
               style={{ padding: 0, maxWidth: '100%', height: 'auto', whiteSpace: 'normal', overflowWrap: 'anywhere', textAlign: 'left', marginTop: 6 }}>
               Inputs · {node.inputs?.length || 0} {node.inputs?.length === 1 ? 'source' : 'sources'}
             </Button>}
             {taskCardState(cardAction).phase === 'after' && <div>
-              <Button className="nodrag nopan" type="link" size="small" onClick={openDetails} title={node.output_dir}
+              <Button data-bio-help="canvas.outputs" className="nodrag nopan" type="link" size="small" onClick={openDetails} title={node.output_dir}
                 style={{ padding: 0, maxWidth: '100%', height: 'auto', whiteSpace: 'normal', overflowWrap: 'anywhere', textAlign: 'left' }}>
                 Open outputs
               </Button>
             </div>}
-            {taskCardState(cardAction).phase !== 'after' && <Button className="nodrag nopan" type="link" size="small" onClick={openDetails}
+            {taskCardState(cardAction).phase !== 'after' && <Button data-bio-help="canvas.plan" className="nodrag nopan" type="link" size="small" onClick={openDetails}
               style={{ padding: 0, marginLeft: 8 }}>Full plan</Button>}
           </div>}
 
@@ -1161,7 +1162,7 @@ const TaskFlowNode: React.FC<NodeProps> = ({ data, dragging }) => {
           )}
 
           {/* Action buttons */}
-          {(graphDensity === 'mini' || !isExecutionAction) && <Button className="nodrag nopan" type="link" size="small"
+          {(graphDensity === 'mini' || !isExecutionAction) && <Button data-bio-help="canvas.details" className="nodrag nopan" type="link" size="small"
             onClick={event => { event.stopPropagation(); openDetails(); }} style={{ padding: 0 }}>Details</Button>}
           {!isReadOnlyPlanningNode ? <div
             className="task-card-actions nodrag nopan"
@@ -1169,6 +1170,7 @@ const TaskFlowNode: React.FC<NodeProps> = ({ data, dragging }) => {
           >
             {isExecutionAction && ['running', 'paused', 'reviewing'].includes(actionStatus) && node.execution_mode === 'tool_loop' && (
               <Button size="small" loading={controlBusy} disabled={!!node.cancel_requested || (!!pauseLabel && !actionPaused)}
+                data-bio-help={actionPaused ? 'canvas.continue' : 'canvas.pause'}
                 icon={actionPaused ? <PlayCircleOutlined /> : <PauseCircleOutlined />}
                 onClick={async () => {
                   setControlBusy(true);
@@ -1178,31 +1180,31 @@ const TaskFlowNode: React.FC<NodeProps> = ({ data, dragging }) => {
               </Button>
             )}
             {isExecutionAction ? <>
-              {isAwaitingActionConfirmation && <Button size="small" type="primary" onClick={() => requestCardCommand('start')}>Run</Button>}
-              {isAwaitingActionConfirmation && <Button size="small" onClick={() => requestCardCommand('edit-plan')}>Edit</Button>}
+              {isAwaitingActionConfirmation && <Button data-bio-help="canvas.run" size="small" type="primary" onClick={() => requestCardCommand('start')}>Run</Button>}
+              {isAwaitingActionConfirmation && <Button data-bio-help="canvas.edit" size="small" onClick={() => requestCardCommand('edit-plan')}>Edit</Button>}
               {node.authority !== 'mapcore' && ['confirmed', 'queued_resources'].includes(node.action_status || '') && !node.dispatch_id &&
-                <Button size="small" onClick={() => requestCardCommand('withdraw')}>Withdraw start</Button>}
+                <Button data-bio-help="canvas.withdraw" size="small" onClick={() => requestCardCommand('withdraw')}>Withdraw start</Button>}
               {['cancelled', 'interrupted'].includes(actionStatus) && node.result_status !== 'discarded' &&
-                <Button size="small" type="primary" disabled={!!node.cancel_requested} onClick={() => requestCardCommand('checkpoint')}>Resume</Button>}
+                <Button data-bio-help="canvas.resume" size="small" type="primary" disabled={!!node.cancel_requested} onClick={() => requestCardCommand('checkpoint')}>Resume</Button>}
               {node.authority === 'mapcore' && ['confirmed', 'queued_resources', 'queued', 'running', 'reviewing', 'paused', 'stopping', 'cancelled', 'interrupted'].includes(actionStatus) && node.execution_run_id &&
                 <Button size="small" danger loading={!!node.cancel_requested}
                   disabled={!!node.cancel_requested || actionStatus === 'stopping'}
-                  title="End this run, discard its outputs, and return to the same Plan. Previous results and installed packages stay."
+                  data-bio-help={node.cancel_requested ? 'canvas.cancelling' : 'canvas.cancel'}
                   onClick={() => requestCardCommand('cancel-run')}>{node.cancel_requested ? 'Cancelling' : 'Cancel run'}</Button>}
-              {cardPhase === 'after' && <Button size="small" type="primary" onClick={() => requestCardCommand('modify')}>Update</Button>}
+              {cardPhase === 'after' && <Button data-bio-help="canvas.update" size="small" type="primary" onClick={() => requestCardCommand('modify')}>Update</Button>}
               {(isAwaitingActionConfirmation || cardPhase === 'after') &&
                 <Dropdown trigger={['click']} menu={{ items: [
                   ...(isAwaitingActionConfirmation ? [
-                    { key: 'regenerate', label: 'Regenerate', onClick: () => requestCardCommand('regenerate') },
-                    ...(node.authority === 'mapcore' ? [{ key: 'discard-plan', label: 'Reject plan', disabled: !canRejectPlan,
+                    { key: 'regenerate', 'data-bio-help': 'canvas.regenerate', label: 'Regenerate', onClick: () => requestCardCommand('regenerate') },
+                    ...(node.authority === 'mapcore' ? [{ key: 'discard-plan', 'data-bio-help': 'canvas.rejectPlan', label: 'Reject plan', disabled: !canRejectPlan,
                       onClick: () => requestCardCommand('discard-plan') }] : []),
                   ] : []),
                   ...(cardPhase === 'after' ? [
-                    ...(node.authority === 'mapcore' ? [{ key: 'discard-run', label: 'Reject results', danger: true,
+                    ...(node.authority === 'mapcore' ? [{ key: 'discard-run', 'data-bio-help': 'canvas.rejectResults', label: 'Reject results', danger: true,
                       onClick: () => requestCardCommand('discard-run') }] : []),
-                    { key: 'delete', label: 'Delete entire task', danger: true, onClick: () => requestCardCommand('delete') },
+                    { key: 'delete', 'data-bio-help': 'canvas.delete', label: 'Delete entire task', danger: true, onClick: () => requestCardCommand('delete') },
                   ] : []),
-                ] }}><Button size="small" icon={<MoreOutlined />} aria-label="Task actions" /></Dropdown>}
+                ] }}><Button data-bio-help="canvas.actions" size="small" icon={<MoreOutlined />} aria-label="Task actions" /></Dropdown>}
             </> : graphDensity === "full" ? (
               <>
                 {canResumeFromNode && (
@@ -1359,6 +1361,7 @@ const PlanGraphInner: React.FC<PlanGraphProps> = ({
   onToggleCollapse,
   renderPlanDetails,
   canvasMode = false,
+  emptyCanvas,
 }) => {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [bindingNodeId, setBindingNodeId] = useState<string | null>(null);
@@ -1800,7 +1803,7 @@ const PlanGraphInner: React.FC<PlanGraphProps> = ({
             background: "#f8fafc",
           }}
         >
-          {!plan ? (
+          {canvasMode && nodeCount === 0 && emptyCanvas !== undefined ? emptyCanvas : !plan ? (
             <div
               style={{
                 width: "100%",
@@ -1816,7 +1819,7 @@ const PlanGraphInner: React.FC<PlanGraphProps> = ({
                 🧬
               </div>
               <span style={{ fontSize: 14, fontWeight: 500 }}>
-                Open a Specialist chat and describe the project goal to generate a governed project flow.
+                Choose Chat in Team and ask a Specialist for a task plan.
               </span>
             </div>
           ) : (

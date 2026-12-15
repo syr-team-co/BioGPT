@@ -59,11 +59,11 @@ export default function CodexModelPicker({ providerId, provider, refreshKey = 0,
   const options = codexModelOptions(models, value, retiredModels);
   return <div>
     <Space.Compact style={{ width: '100%' }}>
-      <AutoComplete aria-label={label} value={value} disabled={disabled} style={{ width: '100%' }}
+      <AutoComplete data-bio-help="settings.modelId" aria-label={label} value={value} disabled={disabled} style={{ width: '100%' }}
         options={options} onChange={onChange} placeholder="Select a model version or enter a Model ID"
         onFocus={() => setSearch('')} onSearch={setSearch} onSelect={() => setSearch('')}
         filterOption={(_, option) => String(option?.value || '').toLowerCase().includes(search.toLowerCase())} />
-      <Button loading={loading} disabled={disabled} onClick={() => setRefresh((old) => old + 1)}>Refresh catalog</Button>
+      <Button data-bio-help="settings.catalog" loading={loading} disabled={disabled} onClick={() => setRefresh((old) => old + 1)}>Refresh catalog</Button>
     </Space.Compact>
     {retiredModels.includes(value) ? <Typography.Text type="warning" style={{display:'block', marginTop:5}}>
       {value} has retired from Codex with ChatGPT sign-in. Verify an available model{recommendedModel ? ` such as ${recommendedModel}` : ''}, then use it and Save. API-key access is separate.

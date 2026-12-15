@@ -47,13 +47,13 @@ export default function SpecialistSkillsList({ skills, loading, deletingSkillId,
     {skills.map((skill) => <Card key={skill.id} size="small" className="worker-skill-card"
       title={skill.display_name || skill.id}
       extra={<Space size={6} wrap>
-        <Tag color={skill.is_builtin ? 'purple' : 'blue'}>{skill.is_builtin ? 'Built-in' : 'Local'}</Tag>
+        <Tag data-bio-help="hub.skillScope" color={skill.is_builtin ? 'purple' : 'blue'}>{skill.is_builtin ? 'Built-in' : 'Local'}</Tag>
         <Tag color={skill.enabled === false ? 'default' : 'green'}>{skill.enabled === false ? 'Disabled' : 'Active'}</Tag>
         {skill.is_builtin ? <Tag>Read-only</Tag> : <>
-          <Button size="small" onClick={() => onEdit(skill)} disabled={deletingSkillId === skill.id}>Edit</Button>
+          <Button data-bio-help="hub.editSkill" size="small" onClick={() => onEdit(skill)} disabled={deletingSkillId === skill.id}>Edit</Button>
           <Popconfirm title="Delete this Specialist-local skill?" description="This only removes the Specialist-private skill files."
             okText="Delete" cancelText="Cancel" onConfirm={() => onDelete(skill)}>
-            <Button size="small" danger icon={<DeleteOutlined />} loading={deletingSkillId === skill.id}>Delete</Button>
+            <Button data-bio-help="hub.deleteSkill" size="small" danger icon={<DeleteOutlined />} loading={deletingSkillId === skill.id}>Delete</Button>
           </Popconfirm>
         </>}
       </Space>}>

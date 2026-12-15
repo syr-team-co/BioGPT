@@ -392,6 +392,7 @@ const Workflow: React.FC = () => {
 
         <div className="workflow-input-row">
           <Input.TextArea
+            data-bio-help="workflow.prompt"
             autoSize={{ minRows: 2, maxRows: 4 }}
             value={requestText}
             onChange={(event) => setRequestText(event.target.value)}
@@ -403,29 +404,30 @@ const Workflow: React.FC = () => {
             }}
             placeholder="Describe a scientific workflow, for example: design a branched scRNA-seq analysis from raw matrices to validated findings"
           />
-          <Button type="primary" loading={generating} onClick={() => void generatePlan()}>
+          <Button data-bio-help="workflow.generate" type="primary" loading={generating} onClick={() => void generatePlan()}>
             Generate workflow
           </Button>
         </div>
 
         <div className="workflow-pdf-row">
           <Input
+            data-bio-help="workflow.upload"
             value={pdfPath}
             onChange={(event) => setPdfPath(event.target.value)}
             prefix={<FilePdfOutlined />}
             placeholder="Optional: upload a paper PDF to reconstruct its experimental workflow"
           />
-          <Upload {...uploadProps}><Button icon={<UploadOutlined />} loading={uploading}>Upload PDF</Button></Upload>
-          <Button onClick={analyzePdf} loading={analyzing}>Read paper</Button>
+          <Upload {...uploadProps}><Button data-bio-help="workflow.upload" icon={<UploadOutlined />} loading={uploading}>Upload PDF</Button></Upload>
+          <Button data-bio-help="workflow.read" onClick={analyzePdf} loading={analyzing}>Read paper</Button>
         </div>
         {uploading ? <Progress percent={uploadPercent} size="small" /> : null}
         {plan ? <div className="workflow-plan-summary"><strong>{plan.plan_name}</strong><span>{plan.goal}</span></div> : null}
         {canvasPlan ? (
           <Space wrap className="workflow-reference-actions">
-            <Button icon={<SaveOutlined />} loading={savingReference} onClick={() => void saveReference()}>
+            <Button data-bio-help="workflow.save" icon={<SaveOutlined />} loading={savingReference} onClick={() => void saveReference()}>
               {savedReference ? `Save new version · v${savedReference.version}` : "Save as reference"}
             </Button>
-            <Button type="primary" icon={<ImportOutlined />} loading={savingReference} onClick={() => void openImport()}>
+            <Button data-bio-help="workflow.import" type="primary" icon={<ImportOutlined />} loading={savingReference} onClick={() => void openImport()}>
               Import into Research Workspace
             </Button>
             {savedReference ? <Tag color="cyan">{savedReference.workflow_id} · v{savedReference.version}</Tag> : null}
@@ -489,6 +491,7 @@ const Workflow: React.FC = () => {
           <div>
             <Text strong>Reference mode</Text>
             <Select
+              data-bio-help="workflow.mode"
               value={importMode}
               onChange={setImportMode}
               style={{ width: "100%" }}

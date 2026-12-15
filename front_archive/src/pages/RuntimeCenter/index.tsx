@@ -222,6 +222,7 @@ const RuntimeCenter: React.FC = () => {
         return (
           <Space>
             <Button
+              data-bio-help="runtime.probe"
               size="small"
               icon={<ReloadOutlined />}
               loading={actionKey === `${runtime.runtime_id}:probe`}
@@ -232,6 +233,7 @@ const RuntimeCenter: React.FC = () => {
             </Button>
             {active && (
               <Button
+                data-bio-help="runtime.stop"
                 size="small"
                 danger
                 icon={<StopOutlined />}
@@ -257,14 +259,15 @@ const RuntimeCenter: React.FC = () => {
         </div>
         <Space wrap>
           <Input
+            data-bio-help="runtime.project"
             value={projectPath}
             onChange={(event) => setProjectPath(event.target.value)}
             onPressEnter={chooseProject}
             placeholder="Project path"
             style={{ width: 360 }}
           />
-          <Button onClick={chooseProject}>Use project</Button>
-          <Button type="primary" icon={<ReloadOutlined />} loading={loading} onClick={() => void refresh()}>Refresh</Button>
+          <Button data-bio-help="runtime.project" onClick={chooseProject}>Use project</Button>
+          <Button data-bio-help="runtime.refresh" type="primary" icon={<ReloadOutlined />} loading={loading} onClick={() => void refresh()}>Refresh</Button>
         </Space>
       </div>
 

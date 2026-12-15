@@ -373,6 +373,7 @@ const ProjectFilesFloatPanel = ({
               domEvent.stopPropagation(); void proposeDelete(node);
             } }] }}>
             <Button type="text" size="small" icon={<MoreOutlined />} loading={deletingPath === node.relativePath}
+              data-bio-help="canvas.fileActions"
               aria-label={`${node.title} more actions`} onClick={(event) => event.stopPropagation()}
               onDoubleClick={(event) => event.stopPropagation()} />
           </Dropdown>
@@ -405,10 +406,9 @@ const ProjectFilesFloatPanel = ({
             </div>
             <div className="project-files-float-actions">
               <TaskBundleManager apiBaseUrl={apiBaseUrl} projectPath={projectPath} />
-              <Button type="text" size="small" onClick={() => setHistoryOpen(true)}>File history</Button>
-              <Tooltip title="Refresh directory">
-                <Button type="text" size="small" icon={<ReloadOutlined spin={loading} />} onClick={() => void refreshRoot(false, true)} />
-              </Tooltip>
+              <Button data-bio-help="canvas.fileHistory" type="text" size="small" onClick={() => setHistoryOpen(true)}>File history</Button>
+              <Button data-bio-help="canvas.refreshFiles" aria-label="Refresh directory" type="text" size="small"
+                icon={<ReloadOutlined spin={loading} />} onClick={() => void refreshRoot(false, true)} />
               <Tooltip title="Close">
                 <Button type="text" size="small" icon={<CloseOutlined />} onClick={() => setOpen(false)} />
               </Tooltip>
@@ -454,16 +454,15 @@ const ProjectFilesFloatPanel = ({
           </div>
         </div>
       ) : (
-        <Tooltip placement="right" title="Project working directory">
-          <Button
-            className="project-files-float-trigger"
-            type="primary"
-            shape="circle"
-            icon={<FolderOpenOutlined />}
-            aria-label="Open project files"
-            onClick={() => setOpen(true)}
-          />
-        </Tooltip>
+        <Button
+          data-bio-help="canvas.files"
+          className="project-files-float-trigger"
+          type="primary"
+          shape="circle"
+          icon={<FolderOpenOutlined />}
+          aria-label="Open project files"
+          onClick={() => setOpen(true)}
+        />
       )}
     </div>
   );

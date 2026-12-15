@@ -73,12 +73,12 @@ export default function TaskPlanResources({ action, compact = false, apiBaseUrl 
     }
   };
   return <div style={{ display: 'grid', gap: 8, minWidth: 0 }}>
-    <div><strong>Skills</strong>
+    <div><span data-bio-help="canvas.skills"><strong>Skills</strong></span>
       {!skills.length ? <div style={{ color: '#64748b' }}>None specified.</div> : compact ? <div>{skills.length} planned</div> : <ul style={listStyle}>
         {skills.map(s => <li key={s.skill_id} title={s.location || s.skill_id}>{s.display_name || s.skill_id}</li>)}
       </ul>}
     </div>
-    <div><strong>Reference</strong>
+    <div><span data-bio-help="canvas.reference"><strong>Reference</strong></span>
       {!refs.length ? <div style={{ color: '#64748b' }}>{compact ? 'None' : 'No user references added.'}</div> : compact ? <div>{refs.length} added</div> : <ul style={listStyle}>
         {refs.map(r => <li key={r.reference_id} title={r.mounted_path || r.text}>
           {r.source === 'pasted_text' ? `${r.name || 'Pasted reference'} · ${String(r.text || '').slice(0, 100)}` : r.name || r.original_name || r.path}
@@ -87,7 +87,7 @@ export default function TaskPlanResources({ action, compact = false, apiBaseUrl 
         </li>)}
       </ul>}
       {canUpload && <div style={{ display: 'grid', gap: 6, marginTop: 6 }}>
-        <Input.TextArea className="nodrag nopan" rows={3} maxLength={30000} value={referenceText}
+        <Input.TextArea data-bio-help="canvas.pasteReference" className="nodrag nopan" rows={3} maxLength={30000} value={referenceText}
           onChange={event => setReferenceText(event.target.value)}
           placeholder="Paste reference code, instructions, or notes here" />
         <Space size={6} wrap>
@@ -95,9 +95,9 @@ export default function TaskPlanResources({ action, compact = false, apiBaseUrl 
             void uploadReference(file as File).catch(error => message.error(String(error)));
             return Upload.LIST_IGNORE;
           }} disabled={uploading}>
-            <Button size="small" icon={<PaperClipOutlined />} loading={uploading}>Upload file</Button>
+            <Button data-bio-help="canvas.uploadReference" size="small" icon={<PaperClipOutlined />} loading={uploading}>Upload file</Button>
           </Upload>
-          <Button size="small" type="primary" loading={uploading} disabled={!referenceText.trim()}
+          <Button data-bio-help="canvas.pasteReference" size="small" type="primary" loading={uploading} disabled={!referenceText.trim()}
             onClick={() => void saveTextReference().catch(error => message.error(String(error)))}>
             Add pasted text
           </Button>

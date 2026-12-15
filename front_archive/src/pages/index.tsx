@@ -6,11 +6,12 @@ import { Outlet, useLocation, useNavigate } from 'react-router';
 
 import ProjectWorkspace from './ProjectWorkspace';
 import SystemUpdateBanner from '../components/SystemUpdateBanner';
+import ContextHelp from '../components/ContextHelp';
 import { OpenTour } from '../components/QuickTours/PageTour';
 import { suggestedLesson, type LessonId } from '../components/QuickTours/lessons';
 import { RESEARCH_WORKSPACE, TASK_STUDIO, SPECIALIST_HUB, canonicalPath, legacyPageRedirect, pageDocumentTitle } from '../routers/pageNavigation';
 
-type MenuItem = Required<MenuProps>['items'][number];
+type MenuItem = Required<MenuProps>['items'][number] & { 'data-bio-help': string };
 
 const QuickTours = React.lazy(() => import('../components/QuickTours'));
 
@@ -48,21 +49,25 @@ function TourButton({ initial, current, open }: { initial: LessonId; current: st
 const items: MenuItem[] = [
   {
     label: RESEARCH_WORKSPACE.label,
+    'data-bio-help': 'nav.workspace',
     key: RESEARCH_WORKSPACE.path,
     icon: <ProjectOutlined />,
   },
   {
     label: 'Files',
+    'data-bio-help': 'nav.files',
     key: '/artifacts',
     icon: <FolderOpenOutlined />,
   },
   {
     label: TASK_STUDIO.label,
+    'data-bio-help': 'nav.studio',
     key: TASK_STUDIO.path,
     icon: <MailOutlined />,
   },
   {
     label: SPECIALIST_HUB.label,
+    'data-bio-help': 'nav.specialists',
     key: SPECIALIST_HUB.path,
     icon: <RobotOutlined />,
   },
@@ -114,11 +119,12 @@ const PageLayout: React.FC = () => {
           style={{ minWidth: 0, flex: 1, background: 'transparent', borderBottom: 'none' }}
         />
         <TourButton key={current} current={current} initial={suggestion} open={() => setTour(suggestion)} />
+        <ContextHelp page={current} onCanvas={onCanvas} lesson={suggestion} showTour={setTour} touring={Boolean(tour)} />
         <button
           type="button"
           className={`header-settings${current === '/settings' ? ' active' : ''}`}
           aria-label="Settings"
-          title="Settings"
+          data-bio-help="nav.settings"
           onClick={() => navigate('/settings')}
         >
           <SettingOutlined />

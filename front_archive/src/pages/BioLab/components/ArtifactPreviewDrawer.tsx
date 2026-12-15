@@ -66,11 +66,11 @@ const ArtifactPreviewDrawer = ({
       extra={(
         <Space size={6}>
           <Button size="small" icon={expanded ? <FullscreenExitOutlined /> : <FullscreenOutlined />}
-            onClick={() => setExpanded(value => !value)}>{expanded ? 'Restore panel' : 'Expand panel'}</Button>
+            data-bio-help="canvas.preview" onClick={() => setExpanded(value => !value)}>{expanded ? 'Restore panel' : 'Expand panel'}</Button>
           <Button
             size="small"
             icon={<SyncOutlined spin={loading} />}
-            onClick={onRefresh}
+            data-bio-help="canvas.reloadPreview" onClick={onRefresh}
             disabled={!artifact}
           >
             Refresh
@@ -89,7 +89,7 @@ const ArtifactPreviewDrawer = ({
                 {loading && <Spin />}
                 {error && <Alert type="error" showIcon message="Preview could not be loaded"
                   description={`${error}${previewData ? ' The previous preview is still displayed.' : ''}`}
-                  action={<Button size="small" onClick={onRefresh} loading={loading}>Retry preview</Button>}
+                  action={<Button size="small" data-bio-help="canvas.reloadPreview" onClick={onRefresh} loading={loading}>Retry preview</Button>}
                   style={{marginBottom:12}} />}
                 {!loading && !previewData && !error && (
                   <div style={{ color: '#94a3b8' }}>Preview has not been loaded yet.</div>

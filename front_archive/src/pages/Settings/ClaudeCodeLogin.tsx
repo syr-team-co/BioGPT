@@ -15,7 +15,7 @@ export function ClaudeCodeSignInPrompt({verificationUrl, code, onCodeChange, onS
     <Space direction="vertical" size="middle" style={{width:'100%'}}>
       <div>
         <Typography.Paragraph strong style={{marginBottom:8}}>1. Open the official page and authorize</Typography.Paragraph>
-        <Button type="primary" size="large" icon={<ExportOutlined />} href={verificationUrl || undefined}
+        <Button data-bio-help="settings.claudeAuthorize" type="primary" size="large" icon={<ExportOutlined />} href={verificationUrl || undefined}
           target="_blank" rel="noopener noreferrer" disabled={!verificationUrl} loading={!verificationUrl}>
           {verificationUrl ? 'Open official sign-in page' : 'Preparing sign-in link…'}
         </Button>
@@ -28,11 +28,11 @@ export function ClaudeCodeSignInPrompt({verificationUrl, code, onCodeChange, onS
           <label htmlFor={inputId}>2. Paste the authorization code shown on that page</label>
         </Typography.Paragraph>
         <Space.Compact style={{width:'100%'}}>
-          <Input.Password id={inputId} aria-label="Claude Code authorization code" aria-describedby={hintId}
+          <Input.Password data-bio-help="settings.claudeCode" id={inputId} aria-label="Claude Code authorization code" aria-describedby={hintId}
             aria-invalid={isAddress} status={isAddress ? 'error' : undefined} value={code}
             autoComplete="off" disabled={disabled || submitting} placeholder="Paste authorization code (not a URL or proxy address)"
             onChange={e => onCodeChange(e.target.value)} />
-          <Button type="primary" disabled={disabled || !code.trim() || isAddress} loading={submitting} onClick={onSubmit}>
+          <Button data-bio-help="settings.claudeComplete" type="primary" disabled={disabled || !code.trim() || isAddress} loading={submitting} onClick={onSubmit}>
             Complete sign-in
           </Button>
         </Space.Compact>
@@ -119,12 +119,12 @@ export default function ClaudeCodeLogin({providerId, provider, onAuthChange, onL
       <Tag color={status?.logged_in ? 'green' : 'default'}>
         {status?.logged_in ? 'Claude Code signed in' : status ? 'Not signed in' : 'Checking login'}</Tag>
       {status?.subscription_type ? <Tag>{status.subscription_type}</Tag> : null}
-      <Button disabled={disabled || running || Boolean(busy)} onClick={() => void act('login')}>Sign in with Claude Code</Button>
-      <Button loading={busy === 'status'} disabled={disabled || running || Boolean(busy)} onClick={() => {invalidate.current(); void refresh();}}>Check login</Button>
-      <Button danger disabled={disabled || running || Boolean(busy) || !status?.logged_in} onClick={() => Modal.confirm({
+      <Button data-bio-help="settings.claudeSignIn" disabled={disabled || running || Boolean(busy)} onClick={() => void act('login')}>Sign in with Claude Code</Button>
+      <Button data-bio-help="settings.checkLogin" loading={busy === 'status'} disabled={disabled || running || Boolean(busy)} onClick={() => {invalidate.current(); void refresh();}}>Check login</Button>
+      <Button data-bio-help="settings.logout" danger disabled={disabled || running || Boolean(busy) || !status?.logged_in} onClick={() => Modal.confirm({
         title:'Log out Claude Code?', content:'This logs out all provider profiles sharing this CLI configuration directory. Active model requests may fail.',
         okText:'Logout', onOk:() => act('logout')})}>Logout</Button>
-      {running ? <Button disabled={disabled || Boolean(busy)} onClick={() => void act('cancel')}>Cancel login</Button> : null}
+      {running ? <Button data-bio-help="settings.cancelLogin" disabled={disabled || Boolean(busy)} onClick={() => void act('cancel')}>Cancel login</Button> : null}
     </Space>
     {running ? <ClaudeCodeSignInPrompt verificationUrl={login.verification_url} code={code} onCodeChange={setCode}
       onSubmit={() => void act('code')} disabled={disabled || Boolean(busy)} submitting={busy === 'code'} /> : null}

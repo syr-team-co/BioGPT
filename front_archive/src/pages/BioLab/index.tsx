@@ -26,6 +26,7 @@ import WorkerChatDrawer from "./components/WorkerChatDrawer";
 import WorkerTrainDrawer from "./components/WorkerTrainDrawer";
 import ArtifactPreviewDrawer from "./components/ArtifactPreviewDrawer";
 import ProjectFilesFloatPanel from "./components/ProjectFilesFloatPanel";
+import CanvasStarter from "./components/CanvasStarter";
 import WorkerMemoryDrawer from "./components/WorkerMemoryDrawer";
 import WorkerBindingModal from "./components/WorkerBindingModal";
 import GatewayBindingsDrawer from "./components/GatewayBindingsDrawer";
@@ -3800,6 +3801,12 @@ const BioLabPage: React.FC = () => {
       <div className="biolab-canvas">
         <PlanGraph
           plan={currentPlan}
+          emptyCanvas={!isInitializing && currentFolder ? <CanvasStarter key={currentFolder}
+            hasTeam={Boolean(currentPlan?.team_roster?.length)}
+            teamVisible={!bottomCollapsed && bottomTab === "workers"}
+            showTeam={() => { setBottomTab("workers"); setBottomCollapsed(false); }}
+            chooseSpecialist={handleOpenWorkerCenterPicker}
+          /> : null}
           projectPath={currentFolder}
           apiBaseUrl={API_BASE_URL}
           onOpenInput={path => { void handleOpenArtifactPreview({id: 0, run_id: 0, node_id: '',
@@ -3861,6 +3868,7 @@ const BioLabPage: React.FC = () => {
         {/* Drag handle */}
         {!bottomCollapsed && (
           <div
+            data-bio-help="canvas.resize"
             className={`bottom-panel-resize-handle${bottomDragging ? " dragging" : ""}`}
             onMouseDown={(e) => {
               e.preventDefault();
@@ -3899,6 +3907,7 @@ const BioLabPage: React.FC = () => {
             ).map(({ key, label, badge }) => (
               <button
                 key={key}
+                data-bio-help={key === 'workers' ? 'canvas.team' : 'canvas.tools'}
                 className={`bottom-tab-btn${bottomTab === key && !bottomCollapsed ? " active" : ""}`}
                 onClick={() => {
                   if (bottomCollapsed) {
@@ -3919,9 +3928,10 @@ const BioLabPage: React.FC = () => {
             ))}
           </div>
           <button
+            data-bio-help="canvas.toggle"
             className="bottom-toggle-btn"
             onClick={() => setBottomCollapsed((p) => !p)}
-            title={bottomCollapsed ? "Expand" : "Collapse"}
+            aria-label={bottomCollapsed ? "Expand" : "Collapse"}
           >
             {bottomCollapsed ? (
               <UpOutlined style={{ fontSize: 11 }} />
@@ -4147,6 +4157,7 @@ const BioLabPage: React.FC = () => {
                     <Button
                       size="small"
                       type="primary"
+                      data-bio-help="canvas.addHere"
                       loading={workerCenterAddingId === workerId}
                       disabled={
                         (workerCenterAddingId !== null &&

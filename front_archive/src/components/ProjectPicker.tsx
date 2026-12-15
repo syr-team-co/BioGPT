@@ -30,6 +30,7 @@ type Props = {
   value?: string;
   loading?: boolean;
   className?: string;
+  'data-bio-help'?: string;
   placeholder: string;
   onChange: (value: string) => void;
 };

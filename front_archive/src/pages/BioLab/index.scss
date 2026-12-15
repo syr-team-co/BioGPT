@@ -390,6 +390,37 @@
 }
 
 // ─── Plan canvas (fills all remaining space) ─────────────────────────────────
+.canvas-starter {
+  height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  overflow: auto;
+  padding: 20px clamp(16px, 5vw, 52px);
+
+  > div {
+    width: min(100%, 480px);
+    margin: auto;
+    color: #475569;
+    line-height: 1.55;
+  }
+
+  h2 { font-size: 21px; margin: 0 0 6px; color: #172554; }
+  p { margin: 0; }
+  blockquote {
+    margin: 16px 0;
+    border-left: 3px solid #6092ea;
+    padding: 10px 14px;
+    background: #edf4ff;
+    color: #1e3a63;
+    user-select: text;
+  }
+
+  .canvas-starter-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+  @media (max-width: 610px) {
+    padding-left: 54px; // Leave the floating project files button accessible.
+  }
+}
+
 .biolab-canvas {
   flex: 1;
   min-height: 0;

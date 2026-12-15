@@ -47,11 +47,11 @@ export default function ProviderModelPicker({ providerId, provider, value, onCha
   }));
   return <div>
     <Space.Compact style={{width:'100%'}}>
-      <AutoComplete aria-label="Model ID" value={value} options={options} onChange={onChange} disabled={disabled}
+      <AutoComplete data-bio-help="settings.modelId" aria-label="Model ID" value={value} options={options} onChange={onChange} disabled={disabled}
         style={{width:'100%'}} placeholder="Choose or enter a Model ID"
         onFocus={() => setSearch('')} onSearch={setSearch} onSelect={() => setSearch('')}
         filterOption={(_, option) => String(option?.value || '').toLowerCase().includes(search.toLowerCase())} />
-      <Button loading={loading} disabled={disabled} onClick={refresh}>Refresh catalog</Button>
+      <Button data-bio-help="settings.catalog" loading={loading} disabled={disabled} onClick={refresh}>Refresh catalog</Button>
     </Space.Compact>
     <Typography.Text type="secondary" style={{fontSize:12}}>
       {error || 'A catalog is not proof of access. Test the selected model before using it.'}

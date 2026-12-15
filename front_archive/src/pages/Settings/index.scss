@@ -126,3 +126,31 @@
     grid-template-columns: 1fr;
   }
 }
+
+@media (max-width: 680px) {
+  .settings-simple-toolbar {
+    justify-content: flex-start;
+    > .ant-space {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      width: 100%;
+      .ant-btn { width: 100%; padding-inline: 4px; white-space: normal; height: auto; min-height: 36px; }
+    }
+  }
+
+  .settings-content {
+    > .ant-card > .ant-card-head {
+      padding: 12px;
+      .ant-card-head-wrapper { flex-wrap: wrap; gap: 8px; }
+      .ant-card-head-title { flex: 1 0 100%; white-space: normal; }
+      .ant-card-extra {
+        min-width: 0;
+        margin-inline-start: 0;
+        > .ant-space { flex-wrap: wrap; }
+      }
+    }
+    > .ant-card > .ant-card-body { padding: 12px; }
+    .saved-model-card__identity { min-width: 0; flex-basis: 100%; }
+    .saved-model-card__actions { flex-shrink: 1; }
+  }
+}

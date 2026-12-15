@@ -27,7 +27,7 @@ export function SavedModelCard({model, busy, defaultEnabled, onEdit, onDefault, 
       <div className="saved-model-card__identity">
         <Space wrap><Typography.Text strong>{model.name}</Typography.Text>
           {model.is_default ? <Tag color="blue">{defaultEnabled ? 'Default' : 'Default · disabled'}</Tag> : null}
-          <Tag color={status === 'verified' ? 'green' : status === 'stale' || status === 'failed' ? 'orange' : 'default'}>
+          <Tag data-bio-help="settings.verified" color={status === 'verified' ? 'green' : status === 'stale' || status === 'failed' ? 'orange' : 'default'}>
             {status === 'verified' ? 'Verified' : status === 'stale' ? 'Connection changed · verify again' : status === 'failed' ? 'Verification failed' :
               model.legacy ? 'Verification not recorded' : 'Not verified yet'}</Tag>
         </Space>
@@ -42,11 +42,11 @@ export function SavedModelCard({model, busy, defaultEnabled, onEdit, onDefault, 
         {model.verified_at ? <div><Typography.Text type="secondary">Last checked: {new Date(model.verified_at).toLocaleString()}</Typography.Text></div> : null}
       </div>
       <Space wrap className="saved-model-card__actions">
-        <Button type={model.is_default ? 'default' : 'primary'} icon={<CheckCircleOutlined />} disabled={busy ||
+        <Button data-bio-help="settings.setDefault" type={model.is_default ? 'default' : 'primary'} icon={<CheckCircleOutlined />} disabled={busy ||
           status !== 'verified' || !model.enabled || (model.is_default && defaultEnabled)} onClick={onDefault}>
           {model.is_default && defaultEnabled ? 'Current default' : 'Set as default'}</Button>
-        <Button icon={<EditOutlined />} disabled={busy} onClick={onEdit}>{status === 'verified' ? 'Edit' : 'Verify / Edit'}</Button>
-        <Button danger icon={<DeleteOutlined />} disabled={busy || model.is_default} onClick={onRemove}>Delete</Button>
+        <Button data-bio-help="settings.editModel" icon={<EditOutlined />} disabled={busy} onClick={onEdit}>{status === 'verified' ? 'Edit' : 'Verify / Edit'}</Button>
+        <Button data-bio-help="settings.deleteModel" danger icon={<DeleteOutlined />} disabled={busy || model.is_default} onClick={onRemove}>Delete</Button>
       </Space>
     </div>
   </Card>;
@@ -129,15 +129,15 @@ export default function ModelLibrarySettings({presets, onChanged}: {
   const customEndpoint = Boolean(p) && !cli && !oauth && needsEndpoint(p!);
   const baseUrlMissing = customEndpoint && !String(p?.base_url || '').trim();
   return <Card title="AI Models" extra={<Space wrap>
-    <Button icon={<ReloadOutlined />} disabled={busy || open} loading={loading} onClick={() => void load()}>Refresh</Button>
-    <Button type="primary" icon={<PlusOutlined />} disabled={loading || busy} onClick={() => {
+    <Button data-bio-help="settings.refreshModels" icon={<ReloadOutlined />} disabled={busy || open} loading={loading} onClick={() => void load()}>Refresh</Button>
+    <Button data-bio-help="settings.addModel" type="primary" icon={<PlusOutlined />} disabled={loading || busy} onClick={() => {
       setDraft(null); setResult(null); setDialogError(''); setOpen(true);
     }}>Add model</Button>
   </Space>}>
     <div className="model-library-default"><div><Typography.Text type="secondary">Default model</Typography.Text>
       <div><Typography.Text strong>{current?.name || data?.default_route.model || 'None selected'}</Typography.Text>
         {current ? <Typography.Text type="secondary"> · {current.provider_name}</Typography.Text> : null}</div></div>
-    <Space><Tag color="blue">Shared across Specialists</Tag><Switch aria-label="Enable default model"
+    <Space><Tag color="blue">Shared across Specialists</Tag><Switch data-bio-help="settings.enableDefault" aria-label="Enable default model"
       checked={data?.default_route.enabled !== false} loading={busy} disabled={!data || open || loading} onChange={async enabled => {
         setBusy(true);
         try { const res = await apis.setDefaultModelEnabled(enabled); apply(res.data); }
@@ -157,12 +157,12 @@ export default function ModelLibrarySettings({presets, onChanged}: {
     <Modal title={draft?.id ? 'Edit model' : 'Add model'} open={open} width={760} destroyOnClose
       maskClosable={false} closable={!busy && !authBusy} onCancel={close}
       footer={<Space><Button disabled={busy || authBusy} onClick={close}>Cancel</Button>
-        <Button type="primary" loading={busy} disabled={!draft?.model.trim() || busy || authBusy || baseUrlMissing} onClick={() => void save()}>
+        <Button data-bio-help="settings.verify" type="primary" loading={busy} disabled={!draft?.model.trim() || busy || authBusy || baseUrlMissing} onClick={() => void save()}>
           {busy ? 'Verifying text and tools…' : 'Verify and save'}</Button></Space>}>
       <Typography.Paragraph type="secondary">Choose a connection, sign in or enter an API key, then select a model.
         Verification sends small synthetic prompts, may incur usage, and never reads project data. Saving does not switch your default.</Typography.Paragraph>
       <Form layout="vertical">
-        <Form.Item label="Connection"><Select aria-label="Model connection" placeholder="Choose a saved connection or add a provider"
+        <Form.Item label="Connection"><Select data-bio-help="settings.connection" aria-label="Model connection" placeholder="Choose a saved connection or add a provider"
           showSearch optionFilterProp="label"
           disabled={busy || authBusy || Boolean(draft?.id)} value={draft?.choice} onChange={choose}
           options={[{label:'Saved connections', options:Object.entries(data?.providers || {}).map(([id, v]) => ({value:id,label:v.display_name}))},
@@ -171,7 +171,7 @@ export default function ModelLibrarySettings({presets, onChanged}: {
           {customEndpoint ? <Form.Item label="Base URL" required validateStatus={baseUrlMissing ? 'warning' : undefined}
             help={baseUrlMissing ? "Required. Copy the OpenAI-compatible API address from your provider's documentation; it usually ends with /v1."
               : 'The OpenAI-compatible API address of this provider.'}>
-            <Input aria-label="Provider Base URL" disabled={busy} value={p.base_url} placeholder="https://api.example.com/v1"
+            <Input data-bio-help="settings.endpoint" aria-label="Provider Base URL" disabled={busy} value={p.base_url} placeholder="https://api.example.com/v1"
               onChange={e => update('base_url', e.target.value)} /></Form.Item> : null}
           <div className="model-library-auth">
             {cli ? <ClaudeCodeLogin key={draft.provider_id} providerId={draft.provider_id} provider={p} disabled={busy}
@@ -179,7 +179,7 @@ export default function ModelLibrarySettings({presets, onChanged}: {
               key={draft.provider_id} providerId={draft.provider_id} provider={p} disabled={busy} onChanged={authChanged} onBusy={setAuthBusy} />
               : p.api_key_source === 'env' ? <Alert type="info" message={`Using environment variable: ${p.api_key_env || 'not set'}`}
                 description="Change the credential source in Advanced connection settings to enter an API key instead." />
-              : <Form.Item label="API key"><Input.Password aria-label="Provider API key" autoComplete="off" disabled={busy}
+              : <Form.Item label="API key"><Input.Password data-bio-help="settings.key" aria-label="Provider API key" autoComplete="off" disabled={busy}
                 value={p.api_key || ''} placeholder={p.has_api_key ? 'Leave blank to keep the saved key' : 'Enter your API key'}
                 onChange={e => update('api_key', e.target.value)} /></Form.Item>}
             {p.provider_type === 'gemini' ? <Typography.Paragraph type="secondary">
@@ -190,34 +190,34 @@ export default function ModelLibrarySettings({presets, onChanged}: {
           <Form.Item label="Model"><ProviderModelPicker providerId={draft.provider_id} provider={p} value={draft.model}
             disabled={busy || authBusy} refreshKey={refreshKey} suggestions={presets.find(s => s.id === p.provider_family)?.models || []}
             onChange={model => {setDraft(old => old && ({...old, model})); setResult(null);}} /></Form.Item>
-          <Form.Item label="Display name (optional)"><Input value={draft.name} disabled={busy} placeholder={draft.model || 'A name for your model'}
+          <Form.Item label="Display name (optional)"><Input data-bio-help="settings.alias" value={draft.name} disabled={busy} placeholder={draft.model || 'A name for your model'}
             onChange={e => setDraft(old => old && ({...old, name:e.target.value}))} /></Form.Item>
-          <Checkbox disabled={busy || authBusy} checked={draft.test_vision} onChange={e => {
+          <Checkbox data-bio-help="settings.vision" disabled={busy || authBusy} checked={draft.test_vision} onChange={e => {
             setDraft(old => old && ({...old, test_vision:e.target.checked})); setResult(null);
           }}>Also test image input</Checkbox>
-          <details className="model-library-advanced"><summary>Advanced connection settings</summary>
+          <details className="model-library-advanced"><summary data-bio-help="settings.advanced">Advanced connection settings</summary>
             <Typography.Paragraph type="secondary">Changes affect other models using this connection and require re-verification.
               Credential changes can affect active requests.
               Saved keys stay in the backend secret store; leave the key blank to keep it.</Typography.Paragraph>
             <div className="settings-grid">
-              <Form.Item label="Connection name"><Input disabled={busy || authBusy} value={p.display_name} onChange={e => update('display_name', e.target.value)} /></Form.Item>
-              <Form.Item label="Enable connection"><Switch disabled={busy || authBusy} checked={p.enabled} onChange={value => update('enabled', value)} /></Form.Item>
+              <Form.Item label="Connection name"><Input data-bio-help="settings.connectionName" disabled={busy || authBusy} value={p.display_name} onChange={e => update('display_name', e.target.value)} /></Form.Item>
+              <Form.Item label="Enable connection"><Switch data-bio-help="settings.enableConnection" disabled={busy || authBusy} checked={p.enabled} onChange={value => update('enabled', value)} /></Form.Item>
               <Form.Item label="Protocol">{cli || oauth ? <Input disabled value={p.provider_type} />
-                : <Select disabled={busy} value={p.provider_type} onChange={value => update('provider_type', value)} options={[
+                : <Select data-bio-help="settings.protocol" disabled={busy} value={p.provider_type} onChange={value => update('provider_type', value)} options={[
                   {value:'openai_compatible',label:'OpenAI-compatible API'}, {value:'anthropic',label:'Anthropic Messages API'},
                   {value:'gemini',label:'Google Gemini API'},
                   {value:'azure_openai',label:'Azure OpenAI'},
                 ]} />}</Form.Item>
               {!cli && !oauth ? <>
-                {!customEndpoint ? <Form.Item label="Base URL"><Input disabled={busy} value={p.base_url} onChange={e => update('base_url', e.target.value)} /></Form.Item> : null}
-                <Form.Item label="Credential source"><Select disabled={busy} value={p.api_key_source} onChange={v => update('api_key_source', v)}
+                {!customEndpoint ? <Form.Item label="Base URL"><Input data-bio-help="settings.endpoint" disabled={busy} value={p.base_url} onChange={e => update('base_url', e.target.value)} /></Form.Item> : null}
+                <Form.Item label="Credential source"><Select data-bio-help="settings.keySource" disabled={busy} value={p.api_key_source} onChange={v => update('api_key_source', v)}
                   options={[{value:'secret',label:'Saved API key'},{value:'env',label:'Environment variable'}]} /></Form.Item>
-                {p.api_key_source === 'env' ? <Form.Item label="Environment variable"><Input disabled={busy} value={p.api_key_env} onChange={e => update('api_key_env', e.target.value)} /></Form.Item> : null}
-                {p.provider_type === 'azure_openai' ? <Form.Item label="API version"><Input disabled={busy} value={p.api_version} onChange={e => update('api_version', e.target.value)} /></Form.Item> : null}
+                {p.api_key_source === 'env' ? <Form.Item label="Environment variable"><Input data-bio-help="settings.keyVariable" disabled={busy} value={p.api_key_env} onChange={e => update('api_key_env', e.target.value)} /></Form.Item> : null}
+                {p.provider_type === 'azure_openai' ? <Form.Item label="API version"><Input data-bio-help="settings.apiVersion" disabled={busy} value={p.api_version} onChange={e => update('api_version', e.target.value)} /></Form.Item> : null}
               </> : cli ? <>
-                <Form.Item label="CLI configuration directory"><Input disabled={busy || authBusy} value={p.claude_config_dir} onChange={e => update('claude_config_dir', e.target.value)} /></Form.Item>
-                <Form.Item label="CLI executable"><Input disabled={busy || authBusy} value={p.command} placeholder="claude" onChange={e => update('command', e.target.value)} /></Form.Item>
-              </> : <Form.Item label="OAuth auth file"><Input disabled={busy || authBusy} value={p.oauth_auth_file} onChange={e => update('oauth_auth_file', e.target.value)} /></Form.Item>}
+                <Form.Item label="CLI configuration directory"><Input data-bio-help="settings.cliDirectory" disabled={busy || authBusy} value={p.claude_config_dir} onChange={e => update('claude_config_dir', e.target.value)} /></Form.Item>
+                <Form.Item label="CLI executable"><Input data-bio-help="settings.cliCommand" disabled={busy || authBusy} value={p.command} placeholder="claude" onChange={e => update('command', e.target.value)} /></Form.Item>
+              </> : <Form.Item label="OAuth auth file"><Input data-bio-help="settings.authPath" disabled={busy || authBusy} value={p.oauth_auth_file} onChange={e => update('oauth_auth_file', e.target.value)} /></Form.Item>}
             </div>
           </details>
         </> : null}

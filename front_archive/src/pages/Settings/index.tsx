@@ -676,6 +676,8 @@ const SettingsPage: React.FC = () => {
   const [activeMenu, setActiveMenu] = useState<SettingsMenuKey>("model-routing");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [resetDialog, resetDialogHolder] = Modal.useModal();
+  const resetOpen = useRef(false);
   const [skillSettings, setSkillSettings] =
     useState<BiolabSkillsSettings>(DEFAULT_SKILLS);
   const [workerSkillSettings, setWorkerSkillSettings] =
@@ -1111,6 +1113,28 @@ const SettingsPage: React.FC = () => {
     }
   };
 
+  // This endpoint resets the entire app, even when invoked on a single settings tab.
+  const confirmReset = () => {
+    if (saving || resetOpen.current) return;
+    resetOpen.current = true;
+    let pending: Promise<void> | undefined;
+    resetDialog.confirm({
+      title: "Reset all settings?",
+      content: "This resets BioGPT across all tabs and clears saved model API keys and proxy credentials. You will need to configure those connections again. This cannot be undone.",
+      okText: "Reset all settings",
+      okButtonProps: { danger: true },
+      cancelText: "Cancel",
+      autoFocusButton: "cancel",
+      onOk: () => pending ??= onReset(),
+      afterClose: () => { resetOpen.current = false; },
+    });
+  };
+  const resetButton = (
+    <Button data-bio-help="settings.reset" danger icon={<ReloadOutlined />} onClick={confirmReset} disabled={saving}>
+      Reset all settings
+    </Button>
+  );
+
   const updateProviderField = <K extends keyof ModelProviderSetting>(
     providerId: string,
     field: K,
@@ -1443,29 +1467,34 @@ const SettingsPage: React.FC = () => {
 
   return (
     <div className="settings-page">
+      {resetDialogHolder}
       <div className="settings-shell settings-shell--simple">
         <section className="settings-content">
           <div className="settings-simple-toolbar">
-            <Space>
+            <Space wrap>
               <Button
+                data-bio-help="settings.models"
                 type={activeMenu === "model-routing" ? "primary" : "default"}
                 onClick={() => setActiveMenu("model-routing")}
               >
                 AI Models
               </Button>
               <Button
+                data-bio-help="settings.proxy"
                 type={activeMenu === "network-proxy" ? "primary" : "default"}
                 onClick={() => setActiveMenu("network-proxy")}
               >
                 Network Proxy
               </Button>
               <Button
+                data-bio-help="settings.resources"
                 type={activeMenu === "worker-runtime" ? "primary" : "default"}
                 onClick={() => setActiveMenu("worker-runtime")}
               >
                 Specialist Runtime
               </Button>
               <Button
+                data-bio-help="settings.update"
                 icon={<CloudDownloadOutlined />}
                 type={activeMenu === "system-update" ? "primary" : "default"}
                 onClick={() => setActiveMenu("system-update")}
@@ -1486,14 +1515,9 @@ const SettingsPage: React.FC = () => {
               title="Specialist Runtime Resources"
               extra={
                 <Space>
+                  {resetButton}
                   <Button
-                    icon={<ReloadOutlined />}
-                    onClick={onReset}
-                    disabled={saving}
-                  >
-                    Reset Defaults
-                  </Button>
-                  <Button
+                    data-bio-help="settings.memorySave"
                     type="primary"
                     icon={<SaveOutlined />}
                     onClick={onSave}
@@ -1535,6 +1559,7 @@ const SettingsPage: React.FC = () => {
                     ]}
                   >
                     <InputNumber
+                      data-bio-help="settings.memory"
                       min={1}
                       max={1024}
                       step={1}
@@ -1552,13 +1577,7 @@ const SettingsPage: React.FC = () => {
               title="Lead Specialist Context Routing"
               extra={
                 <Space>
-                  <Button
-                    icon={<ReloadOutlined />}
-                    onClick={onReset}
-                    disabled={saving}
-                  >
-                    Reset Defaults
-                  </Button>
+                  {resetButton}
                   <Button
                     type="primary"
                     icon={<SaveOutlined />}
@@ -1697,13 +1716,7 @@ const SettingsPage: React.FC = () => {
               title="Research Workspace Context Budget"
               extra={
                 <Space>
-                  <Button
-                    icon={<ReloadOutlined />}
-                    onClick={onReset}
-                    disabled={saving}
-                  >
-                    Reset Defaults
-                  </Button>
+                  {resetButton}
                   <Button
                     type="primary"
                     icon={<SaveOutlined />}
@@ -1825,13 +1838,7 @@ const SettingsPage: React.FC = () => {
               title="Memory"
               extra={
                 <Space>
-                  <Button
-                    icon={<ReloadOutlined />}
-                    onClick={onReset}
-                    disabled={saving}
-                  >
-                    Reset Defaults
-                  </Button>
+                  {resetButton}
                   <Button
                     type="primary"
                     icon={<SaveOutlined />}
@@ -2146,12 +2153,14 @@ const SettingsPage: React.FC = () => {
               extra={
                 <Space>
                   <Button
+                    data-bio-help="settings.proxyTest"
                     onClick={testNetworkProxy}
                     loading={proxyTesting}
                   >
                     Test Proxy
                   </Button>
                   <Button
+                    data-bio-help="settings.proxySave"
                     type="primary"
                     icon={<SaveOutlined />}
                     onClick={onSave}
@@ -2206,7 +2215,7 @@ const SettingsPage: React.FC = () => {
                     valuePropName="checked"
                     tooltip="When disabled, managed model traffic connects directly and inherited proxy variables are removed from managed subprocesses."
                   >
-                    <Switch />
+                    <Switch data-bio-help="settings.proxyEnable" />
                   </Form.Item>
                   <Form.Item
                     label="Apply to Specialist Runtimes"
@@ -2214,7 +2223,7 @@ const SettingsPage: React.FC = () => {
                     valuePropName="checked"
                     tooltip="Pass the proxy into new Specialist containers and Runtime execution commands."
                   >
-                    <Switch disabled={!proxyEnabled} />
+                    <Switch data-bio-help="settings.proxySpecialists" disabled={!proxyEnabled} />
                   </Form.Item>
                 </div>
 
@@ -2250,6 +2259,7 @@ const SettingsPage: React.FC = () => {
                   ]}
                 >
                   <Input.Password
+                    data-bio-help="settings.proxyAddress"
                     autoComplete="new-password"
                     placeholder={
                       networkProxySettings.has_proxy_url
@@ -2266,6 +2276,7 @@ const SettingsPage: React.FC = () => {
                   tooltip="These hosts bypass the proxy. Required local and Docker service names are added back automatically."
                 >
                   <Select
+                    data-bio-help="settings.bypass"
                     mode="tags"
                     tokenSeparators={[",", " "]}
                     placeholder="localhost, backend, redis"
@@ -2288,6 +2299,7 @@ const SettingsPage: React.FC = () => {
               extra={
                 <Space>
                   <Button
+                    data-bio-help="settings.checkUpdates"
                     icon={<ReloadOutlined />}
                     onClick={() => loadSystemUpdateInfo(true, true)}
                     loading={systemUpdateChecking}
@@ -2295,6 +2307,7 @@ const SettingsPage: React.FC = () => {
                     Check GitHub
                   </Button>
                   <Button
+                    data-bio-help="settings.installUpdate"
                     type="primary"
                     icon={<CloudDownloadOutlined />}
                     onClick={startSystemUpdate}
@@ -2433,13 +2446,7 @@ const SettingsPage: React.FC = () => {
               title="Research Workspace Skills"
               extra={
                 <Space>
-                  <Button
-                    icon={<ReloadOutlined />}
-                    onClick={onReset}
-                    disabled={saving}
-                  >
-                    Reset Defaults
-                  </Button>
+                  {resetButton}
                   <Button
                     type="primary"
                     icon={<SaveOutlined />}
@@ -2575,13 +2582,7 @@ const SettingsPage: React.FC = () => {
               title="Specialist Skills"
               extra={
                 <Space>
-                  <Button
-                    icon={<ReloadOutlined />}
-                    onClick={onReset}
-                    disabled={saving}
-                  >
-                    Reset Defaults
-                  </Button>
+                  {resetButton}
                   <Button
                     type="primary"
                     icon={<SaveOutlined />}

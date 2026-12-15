@@ -304,14 +304,14 @@ export default function TaskRunToolbar({ action, apiBaseUrl, projectPath, execut
   });
   const menu = [
     ...(pending ? [
-      { key: 'regenerate', label: 'Regenerate', onClick: () => void openPlanning('regenerate') },
-      ...(action.authority === 'mapcore' ? [{ key: 'discard-plan', label: 'Reject plan', disabled: !canRejectPlan,
+      { key: 'regenerate', 'data-bio-help': 'canvas.regenerate', label: 'Regenerate', onClick: () => void openPlanning('regenerate') },
+      ...(action.authority === 'mapcore' ? [{ key: 'discard-plan', 'data-bio-help': 'canvas.rejectPlan', label: 'Reject plan', disabled: !canRejectPlan,
         onClick: () => void discardVersionOrPlan('plan') }] : []),
     ] : []),
     ...(phase === 'after' ? [
-      ...(action.authority === 'mapcore' ? [{ key: 'discard-run', label: 'Reject results', danger: true,
+      ...(action.authority === 'mapcore' ? [{ key: 'discard-run', 'data-bio-help': 'canvas.rejectResults', label: 'Reject results', danger: true,
         onClick: () => void discardVersionOrPlan('results') }] : []),
-      { key: 'delete', label: 'Delete entire task', danger: true, onClick: remove },
+      { key: 'delete', 'data-bio-help': 'canvas.delete', label: 'Delete entire task', danger: true, onClick: remove },
     ] : []),
   ];
   useEffect(() => {
@@ -350,12 +350,12 @@ export default function TaskRunToolbar({ action, apiBaseUrl, projectPath, execut
   const canApply = review.canApply && !draftSuperseded && !latestReviewBlocked;
   const reviewError = draftSuperseded ? "A newer revision draft is available. Close and reopen this dialog."
     : review.error || (latestReviewBlocked ? updateView.planningError : '');
-  if (!action.task_root_dir) return pending ? <Button size="small" type="primary" loading={startLoading}
+  if (!action.task_root_dir) return pending ? <Button data-bio-help="canvas.run" size="small" type="primary" loading={startLoading}
     disabled={!onRun || startDisabled} onClick={() => void onRun?.(action).catch(e => message.error(String(e)))}>Run</Button> : null;
   return <>
     <Space size={6} wrap style={{ justifyContent: 'space-between', width: '100%' }}>
       {phase === 'after' && history.length > 0 && <div>
-        <Select size="small" aria-label="Switch version" value={selected} loading={busy}
+        <Select data-bio-help="canvas.version" size="small" aria-label="Switch version" value={selected} loading={busy}
           style={{ width: 270, maxWidth: '100%', marginTop: 6 }}
           onChange={(value) => void selectRun(value)} options={[
             { value: 'current', label: `v${action.delivery_version || action.plan_version || 1} · Current` },
@@ -365,24 +365,25 @@ export default function TaskRunToolbar({ action, apiBaseUrl, projectPath, execut
           ]} />
       </div>}
       <Space size={6} wrap>
-      {!historical && pending && <Button size="small" type="primary" loading={startLoading} disabled={!onRun || startDisabled || busy}
+      {!historical && pending && <Button data-bio-help="canvas.run" size="small" type="primary" loading={startLoading} disabled={!onRun || startDisabled || busy}
         onClick={() => void onRun?.(action).catch(e => message.error(String(e)))}>Run</Button>}
       {!historical && active && ['running', 'paused'].includes(action.status) && action.execution_mode === 'tool_loop' ?
         <Button size="small" loading={busy} disabled={cancelling || (!!pauseLabel && !paused)}
+          data-bio-help={paused ? 'canvas.continue' : 'canvas.pause'}
           icon={paused ? <PlayCircleOutlined /> : <PauseOutlined />} onClick={() => void togglePause()}>
           {paused ? "Continue" : pauseLabel || "Pause"}
         </Button> : null}
       {!historical && action.authority !== 'mapcore' && ['confirmed', 'queued_resources'].includes(action.status) && !action.dispatch_id ?
-        <Button size="small" disabled={busy} onClick={() => void control('withdraw').catch(e => message.error(String(e)))}>Withdraw start</Button> : null}
-      {!historical && interrupted && action.result_status !== 'discarded' ? <Button size="small" type="primary" loading={busy} disabled={cancelling} onClick={() => void prepareAgain(true)}>Resume</Button> : null}
+        <Button data-bio-help="canvas.withdraw" size="small" disabled={busy} onClick={() => void control('withdraw').catch(e => message.error(String(e)))}>Withdraw start</Button> : null}
+      {!historical && interrupted && action.result_status !== 'discarded' ? <Button data-bio-help="canvas.resume" size="small" type="primary" loading={busy} disabled={cancelling} onClick={() => void prepareAgain(true)}>Resume</Button> : null}
       {!historical && action.authority === 'mapcore' && (active || interrupted) && action.execution_run_id &&
         <Button size="small" danger loading={busy || cancelling} disabled={cancelling || action.status === 'stopping'}
-          title="End this run, discard only its generated outputs, and return to the same Plan. Prior results and installed packages stay."
+          data-bio-help={cancelling ? 'canvas.cancelling' : 'canvas.cancel'}
           onClick={() => void cancelRun()}>{cancelling ? 'Cancelling' : 'Cancel run'}</Button>}
-      {!historical && pending ? <Button size="small" disabled={busy} onClick={() => setEditing(true)}>Edit</Button> : null}
-      {!historical && phase === 'after' ? <Button size="small" type="primary" disabled={busy} onClick={() => void openPlanning('modify')}>Update</Button> : null}
+      {!historical && pending ? <Button data-bio-help="canvas.edit" size="small" disabled={busy} onClick={() => setEditing(true)}>Edit</Button> : null}
+      {!historical && phase === 'after' ? <Button data-bio-help="canvas.update" size="small" type="primary" disabled={busy} onClick={() => void openPlanning('modify')}>Update</Button> : null}
       {!historical && (pending || phase === 'after') && <Dropdown trigger={['click']} menu={{ items: menu }}>
-        <Button size="small" disabled={busy} icon={<MoreOutlined />} aria-label="Task actions" />
+        <Button data-bio-help="canvas.actions" size="small" disabled={busy} icon={<MoreOutlined />} aria-label="Task actions" />
       </Dropdown>}
       </Space>
     </Space>

@@ -35,22 +35,71 @@
 }
 
 .project-welcome {
-  text-align: center;
-  max-width: 440px;
-  .project-intro-icon {
-    display: grid;
-    place-items: center;
-    width: 64px;
-    height: 64px;
-    margin: 0 auto;
-    border-radius: 20px;
-    background: #eaf2ff;
-    font-size: 30px;
-    color: #2458c5;
+  max-width: 780px;
+  margin: clamp(22px, 6vh, 72px) auto 22px;
+  font-family: system-ui, sans-serif;
+  .welcome-eyebrow {
+    font-size: 12px;
+    color: #2053a6;
+    font-weight: 700;
+    letter-spacing: .12em;
+    text-transform: uppercase;
   }
-  h2 { margin: 18px 0 6px; color: #14213d; font-size: 23px; }
-  p { margin: 0 0 22px; color: #50647e; font-size: 15px; line-height: 1.65; }
-  .ant-space { justify-content: center; }
+  h2 { margin: 6px 0; font-size: clamp(24px, 3vw, 32px); line-height: 1.25; letter-spacing: -.025em; }
+  h3 { font-size: 16px; line-height: 1.5; margin: 0 0 3px; color: #192f51; }
+  p { margin: 0; color: #4a607d; font-size: 15px; line-height: 1.55; }
+  ol {
+    list-style: none;
+    border-radius: 18px;
+    padding: 0 clamp(16px, 3vw, 28px);
+    margin: 24px 0 16px;
+    background: white;
+    border: 1px solid #dbe5f3;
+    box-shadow: 0 10px 36px #2a4b8310;
+  }
+  li {
+    display: grid;
+    grid-template-columns: auto 1fr 158px;
+    align-items: center;
+    padding: 22px 0;
+    gap: 18px;
+    & + li { border-top: 1px solid #e4eaf3; }
+    > .anticon {
+      background: #ecf3ff;
+      color: #2d61b9;
+      padding: 12px;
+      border-radius: 14px;
+      font-size: 20px;
+    }
+    &:nth-child(2) > .anticon { background: #e3f6f3; color: #08796b; }
+    &:nth-child(3) > .anticon { background: #f1efff; color: #644bb9; }
+    p { font-size: 14px; }
+    a, button {
+      display: inline-flex;
+      white-space: nowrap;
+      gap: 8px;
+      justify-content: center;
+      align-items: center;
+      padding: 8px 10px;
+      border: 1px solid #d0dff3;
+      border-radius: 9px;
+      color: #2053a6;
+      text-decoration: none;
+      font: 600 14px/1.4 system-ui, sans-serif;
+      background: white;
+      cursor: pointer;
+      &:hover { background: #eff6ff; border-color: #91b6ef; }
+    }
+    @media (max-width: 680px) {
+      grid-template-columns: auto minmax(0, 1fr);
+      align-items: start;
+      gap: 10px;
+      padding: 16px 0;
+      > .anticon { padding: 9px; font-size: 16px; }
+      a, button { grid-column: 2; justify-self: start; }
+    }
+  }
+  .welcome-hint { font-size: 13px; }
 }
 
 .project-hero-card {

@@ -134,10 +134,10 @@ const SystemUpdateBanner: React.FC = () => {
         }
         action={
           <Space>
-            <Button size="small" icon={<ReloadOutlined />} onClick={() => loadInfo(true)} loading={checking}>
+            <Button data-bio-help="nav.updates" size="small" icon={<ReloadOutlined />} onClick={() => loadInfo(true)} loading={checking}>
               Check
             </Button>
-            <Button size="small" onClick={() => setDetailsOpen((value) => !value)}>
+            <Button data-bio-help="nav.logs" size="small" onClick={() => setDetailsOpen((value) => !value)}>
               Logs
             </Button>
             {hasUpdate ? (
@@ -145,6 +145,7 @@ const SystemUpdateBanner: React.FC = () => {
                 size="small"
                 type="primary"
                 icon={<CloudDownloadOutlined />}
+                data-bio-help="nav.update"
                 onClick={startUpdate}
                 loading={updating || isRunning}
                 disabled={blocked}

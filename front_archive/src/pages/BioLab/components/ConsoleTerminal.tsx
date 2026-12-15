@@ -308,6 +308,7 @@ export const ConsoleTerminal = ({
                 style={{ background: '#f8fafc', padding: '4px 8px', display: 'flex',
                   alignItems: 'center', gap: 6, borderBottom: isCellCollapsed ? 'none' : '1px solid #e2e8f0',
                   cursor: 'pointer', userSelect: 'none' }}
+                data-bio-help="canvas.turn"
                 onClick={toggleCell}
               >
                 <CaretRightOutlined style={{ fontSize: 10, color: '#94a3b8', transform: isCellCollapsed ? 'rotate(0deg)' : 'rotate(90deg)', transition: 'transform 0.15s' }} />
@@ -388,7 +389,7 @@ export const ConsoleTerminal = ({
         {toolCalls.length} {toolCalls.length === 1 ? 'call' : 'calls'}
       </span>
       <Button size="small" icon={<ExpandOutlined />} aria-label="Expand Tool Calls"
-        title="Expand Tool Calls" onClick={() => setFullscreen(true)} />
+        data-bio-help="canvas.expandLogs" onClick={() => setFullscreen(true)} />
     </div>
   );
 

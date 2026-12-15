@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import ProjectPicker, { type ProjectOption } from '../../components/ProjectPicker';
 import {
   Button,
@@ -16,12 +17,15 @@ import {
 } from 'antd';
 import {
   DashboardOutlined,
+  ArrowRightOutlined,
   DatabaseOutlined,
   EditOutlined,
   ExperimentOutlined,
   FolderOpenOutlined,
+  NodeIndexOutlined,
   PlayCircleOutlined,
   ReloadOutlined,
+  SettingOutlined,
 } from '@ant-design/icons';
 import {
   readProjectWorkspaceFolder,
@@ -406,7 +410,7 @@ const ProjectWorkspace: React.FC<WorkspaceProps> = ({ visible, advancedMode, set
       <div className="project-workspace-advanced">
         <div className="project-workspace-advanced-bar">
           <Space size={10}>
-            <Button onClick={() => setAdvancedMode(false)}>Back</Button>
+            <Button data-bio-help="workspace.back" onClick={() => setAdvancedMode(false)}>Back</Button>
             <Typography.Text strong>{workspace?.project.name || 'Project'}</Typography.Text>
             <div className="project-resource-meters" aria-label="Available system resources">
               <Tooltip
@@ -440,10 +444,13 @@ const ProjectWorkspace: React.FC<WorkspaceProps> = ({ visible, advancedMode, set
       <div className="project-workspace-topbar">
         <div>
           <Typography.Title level={2} style={{ margin: 0 }}>Research Workspace</Typography.Title>
-          <Typography.Text type="secondary">Choose a project and continue the work.</Typography.Text>
+          <Typography.Text type="secondary">{projectPath
+            ? 'Review the project here. Open the canvas to work with your team.'
+            : 'Choose a project to continue, or start with the steps below.'}</Typography.Text>
         </div>
         <Space wrap>
           <ProjectPicker
+            data-bio-help="workspace.picker"
             className="project-picker"
             value={projectPath || undefined}
             placeholder="Choose a project"
@@ -452,6 +459,7 @@ const ProjectWorkspace: React.FC<WorkspaceProps> = ({ visible, advancedMode, set
             onChange={chooseProject}
           />
           <Button
+            data-bio-help="workspace.refresh"
             icon={<ReloadOutlined />}
             loading={projectsLoading || loading}
             onClick={() => {
@@ -459,26 +467,38 @@ const ProjectWorkspace: React.FC<WorkspaceProps> = ({ visible, advancedMode, set
               void refresh();
             }}
           >Refresh</Button>
-          <Button type="primary" icon={<ExperimentOutlined />} disabled={!workspace} onClick={() => setAdvancedMode(true)}>Work on project</Button>
+          <Button data-bio-help={workspace ? 'workspace.open' : 'workspace.chooseFirst'} type="primary"
+            icon={<ExperimentOutlined />} disabled={!workspace} onClick={() => setAdvancedMode(true)}>Work on project</Button>
         </Space>
       </div>
 
       {!projectPath.trim() ? (
-        <Card className="project-empty-card">
-          <div className="project-welcome">
-            <div className="project-intro-icon"><FolderOpenOutlined /></div>
-            <h2>{projectOptions.length ? 'Choose a project to begin' : 'Start with a project folder'}</h2>
-            <p>{projectOptions.length
-              ? 'Use the picker above to find your project, then choose Work on project.'
-              : 'Create a folder in Files and add your data. Return here to choose the folder and open your workspace.'}</p>
-            <Space wrap>
-              <Button type="primary" icon={<PlayCircleOutlined />} onClick={() => showTour('project')}>
-                Watch the project tour
-              </Button>
-              <Button onClick={() => showTour('model')}>Connect a model</Button>
-            </Space>
-          </div>
-        </Card>
+        <section className="project-welcome" aria-labelledby="first-project">
+          <div className="welcome-eyebrow">Getting started</div>
+          <h2 id="first-project">Your first project</h2>
+          <p>Bring your data, choose a Specialist and review a plan before you run it.</p>
+          <ol>
+            <li>
+              <SettingOutlined />
+              <div><h3>Connect a model</h3>
+                <p>In AI Models, verify a connection and set a default. Skip this if your team already has one.</p></div>
+              <Link data-bio-help="workspace.model" to="/settings">Open Settings <ArrowRightOutlined /></Link>
+            </li>
+            <li>
+              <FolderOpenOutlined />
+              <div><h3>Add your data</h3>
+                <p>In Files, create a top-level folder and drop files onto it. Each project has its own folder.</p></div>
+              <Link data-bio-help="workspace.files" to="/artifacts">Open Files <ArrowRightOutlined /></Link>
+            </li>
+            <li>
+              <NodeIndexOutlined />
+              <div><h3>Meet your team</h3>
+                <p>Select your folder above and choose <b>Work on project</b>. Add a Specialist and ask for a task plan in Chat.</p></div>
+              <button type="button" onClick={() => showTour('project')}><PlayCircleOutlined /> Project tour</button>
+            </li>
+          </ol>
+          <p className="welcome-hint">Need a hand? Hover over a control, use Tab or open <b>Help</b> at the top of the page.</p>
+        </section>
       ) : loading && !workspace ? (
         <div className="project-workspace-loading"><Spin size="large" /></div>
       ) : workspace ? (
@@ -494,12 +514,12 @@ const ProjectWorkspace: React.FC<WorkspaceProps> = ({ visible, advancedMode, set
                   {workspace.project.description || 'No project description yet.'}
                 </Typography.Paragraph>
               </div>
-              <Button icon={<EditOutlined />} onClick={openEditor}>Edit project</Button>
+              <Button data-bio-help="workspace.edit" icon={<EditOutlined />} onClick={openEditor}>Edit project</Button>
             </div>
             <div className="project-objective">
-              <Typography.Text type="secondary">PROJECT GOAL</Typography.Text>
+              <Typography.Text data-bio-help="workspace.goal" type="secondary">PROJECT GOAL</Typography.Text>
               <Typography.Title level={4} style={{ margin: '6px 0 8px' }}>
-                {workspace.project.objective || 'Define the project objective before execution.'}
+                {workspace.project.objective || 'Use Edit project to describe your research question.'}
               </Typography.Title>
               <Space wrap>
                 {(workspace.project.constraints || []).map((constraint) => <Tag key={constraint}>{constraint}</Tag>)}
@@ -508,7 +528,7 @@ const ProjectWorkspace: React.FC<WorkspaceProps> = ({ visible, advancedMode, set
           </Card>
 
           <div className="project-dashboard-grid">
-            <Card title="Next" className="project-section-card">
+            <Card title={<span data-bio-help="workspace.next">Next</span>} className="project-section-card">
               {workspace.needs_your_decision.length ? (
                 <List
                   dataSource={workspace.needs_your_decision}
@@ -520,9 +540,9 @@ const ProjectWorkspace: React.FC<WorkspaceProps> = ({ visible, advancedMode, set
                         {!!task.expected_outputs?.length && <Typography.Text type="secondary">Expected: {task.expected_outputs.join(', ')}</Typography.Text>}
                       </div>
                       <Space>
-                        {workspace.authority === 'mapcore' ? <Button size="small" type="primary" onClick={() => setAdvancedMode(true)}>Review task card</Button> : <>
-                        <Button danger size="small" loading={actionKey === `${task.task_id}:decline`} disabled={Boolean(actionKey)} onClick={() => void decideTask(task, 'decline')}>Decline</Button>
-                        <Button type="primary" size="small" loading={actionKey === `${task.task_id}:confirm`} disabled={Boolean(actionKey)} onClick={() => void decideTask(task, 'confirm')}>Confirm</Button>
+                        {workspace.authority === 'mapcore' ? <Button data-bio-help="workspace.review" size="small" type="primary" onClick={() => setAdvancedMode(true)}>Review task card</Button> : <>
+                        <Button data-bio-help="workspace.decline" danger size="small" loading={actionKey === `${task.task_id}:decline`} disabled={Boolean(actionKey)} onClick={() => void decideTask(task, 'decline')}>Decline</Button>
+                        <Button data-bio-help="workspace.confirm" type="primary" size="small" loading={actionKey === `${task.task_id}:confirm`} disabled={Boolean(actionKey)} onClick={() => void decideTask(task, 'confirm')}>Confirm</Button>
                         </>}
                       </Space>
                     </List.Item>
@@ -531,7 +551,7 @@ const ProjectWorkspace: React.FC<WorkspaceProps> = ({ visible, advancedMode, set
               ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Nothing needs your decision." />}
             </Card>
 
-            <Card title="In progress" className="project-section-card">
+            <Card title={<span data-bio-help="workspace.running">In progress</span>} className="project-section-card">
               {workspace.in_progress.length ? (
                 <List
                   dataSource={workspace.in_progress.slice(0, 10)}
@@ -547,7 +567,7 @@ const ProjectWorkspace: React.FC<WorkspaceProps> = ({ visible, advancedMode, set
               ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No active execution right now." />}
             </Card>
 
-            <Card title="Results" className="project-section-card">
+            <Card title={<span data-bio-help="workspace.results">Results</span>} className="project-section-card">
               {workspace.recent_outcomes.some((task) => !['cancelled', 'canceled'].includes(String(task.status || '').toLowerCase())) ? (
                 <List
                   dataSource={workspace.recent_outcomes
@@ -581,11 +601,11 @@ const ProjectWorkspace: React.FC<WorkspaceProps> = ({ visible, advancedMode, set
         onCancel={() => setEditOpen(false)}
       >
         <Space direction="vertical" size={14} style={{ width: '100%' }}>
-          <div><Typography.Text strong>Project name</Typography.Text><Input value={editName} onChange={(event) => setEditName(event.target.value)} /></div>
-          <div><Typography.Text strong>Description</Typography.Text><Input.TextArea rows={2} value={editDescription} onChange={(event) => setEditDescription(event.target.value)} /></div>
-          <div><Typography.Text strong>Objective</Typography.Text><Input.TextArea rows={4} value={editObjective} onChange={(event) => setEditObjective(event.target.value)} /></div>
-          <div><Typography.Text strong>Constraints</Typography.Text><Input.TextArea rows={3} placeholder="One constraint per line" value={editConstraints} onChange={(event) => setEditConstraints(event.target.value)} /></div>
-          <Button type={editConfirmed ? 'primary' : 'default'} onClick={() => setEditConfirmed((current) => !current)}>
+          <div><Typography.Text strong>Project name</Typography.Text><Input data-bio-help="workspace.name" aria-label="Project name" value={editName} onChange={(event) => setEditName(event.target.value)} /></div>
+          <div><Typography.Text strong>Description</Typography.Text><Input.TextArea data-bio-help="workspace.description" aria-label="Description" rows={2} value={editDescription} onChange={(event) => setEditDescription(event.target.value)} /></div>
+          <div><Typography.Text strong>Objective</Typography.Text><Input.TextArea data-bio-help="workspace.objective" aria-label="Objective" rows={4} value={editObjective} onChange={(event) => setEditObjective(event.target.value)} /></div>
+          <div><Typography.Text strong>Constraints</Typography.Text><Input.TextArea data-bio-help="workspace.constraints" aria-label="Constraints" rows={3} placeholder="One constraint per line" value={editConstraints} onChange={(event) => setEditConstraints(event.target.value)} /></div>
+          <Button data-bio-help="workspace.toggle" aria-pressed={editConfirmed} type={editConfirmed ? 'primary' : 'default'} onClick={() => setEditConfirmed((current) => !current)}>
             {editConfirmed ? 'Objective will be confirmed' : 'Save as draft objective'}
           </Button>
         </Space>

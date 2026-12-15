@@ -21,13 +21,14 @@ export default function SpecialistChatComposer({ sending, loadingHistory, upload
       <div style={{ flexShrink: 0 }}>{children}</div>
       <Input.TextArea value={draft} autoSize={{ minRows: 3, maxRows: 6 }} onChange={(e) => setDraft(e.target.value)}
         style={{ flex: 1, minWidth: 0, resize: 'none', fontSize: 16, lineHeight: 1.65, padding: '10px 12px', borderRadius: 10 }}
+        data-bio-help="canvas.compose"
         aria-label="Message Specialist" placeholder="Message Specialist…"
         onPressEnter={(e) => {
           if (!e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); }
         }} />
       <Button size="large" type={sending ? 'default' : 'primary'} danger={sending}
         style={{ flexShrink: 0 }}
-        aria-label={sending ? 'Stop reply' : 'Send message'} title={sending ? 'Stop reply' : 'Send message'}
+        aria-label={sending ? 'Stop reply' : 'Send message'} data-bio-help={sending ? 'canvas.stopReply' : 'canvas.send'}
         icon={sending ? <StopOutlined /> : <SendOutlined />}
         onClick={sending ? onStop : send} disabled={sending ? !onStop : !canSend} />
     </div>

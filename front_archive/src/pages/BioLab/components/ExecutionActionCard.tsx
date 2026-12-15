@@ -428,10 +428,10 @@ const ExecutionActionCard = ({
         onOpenInput={openInput} />
 
       {isPostRun && <div style={{ display: 'grid', gap: 12, fontSize: 13, color: '#334155' }}>
-        <div><strong>Input</strong>{action.inputs.length > 0 ? <CompactPathList paths={action.inputs}
+        <div><span data-bio-help="canvas.inputs"><strong>Input</strong></span>{action.inputs.length > 0 ? <CompactPathList paths={action.inputs}
           apiBaseUrl={apiBaseUrl} projectPath={currentFolder} onOpenPath={openInput} /> : <div>No inputs recorded for this run.</div>}</div>
         <div style={{ display: 'grid', gap: 6 }}>
-          <strong>Output</strong>
+          <span data-bio-help="canvas.outputs"><strong>Output</strong></span>
           {!rootPath && bundleFiles.length === 0 ? <span>No output files recorded.</span> : (
             <Collapse size="small" onChange={activeKeys => {
               const keys = Array.isArray(activeKeys) ? activeKeys : [activeKeys];
