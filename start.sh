@@ -58,12 +58,28 @@ if [ "$BUILD" = 1 ] || ! docker image inspect "$base_image" >/dev/null 2>&1; the
   docker build -f Dockerfile --build-arg "BACKEND_IMAGE=$backend_image" -t "$base_image" .
 fi
 check_idle
+# Native folder selection is supported only with the WSL distro's own Docker
+# daemon. Docker Desktop's VM does not share this distro's mount namespace.
+windows_picker=()
+if [[ "${BIOGPT_WINDOWS_FOLDERS:-auto}" != 0 && -n "${WSL_INTEROP:-}" && -n "${WSL_DISTRO_NAME:-}" &&
+      "$PROJECT_ROOT" =~ ^/mnt/[a-z]/ && -x /usr/bin/python3 ]] &&
+   command -v powershell.exe >/dev/null && command -v wslpath >/dev/null &&
+   [[ "$(docker info --format '{{.OperatingSystem}}')" != *'Docker Desktop'* ]]; then
+  win_root="$(wslpath -w "$PROJECT_ROOT")"
+  windows_picker=(powershell.exe -STA -NoProfile -NonInteractive -ExecutionPolicy Bypass
+    -File "$win_root\\scripts\\windows-folders.ps1" -Workspace "$win_root" -Distribution "$WSL_DISTRO_NAME")
+  "${windows_picker[@]}" -Mode Prepare
+  COMPOSE+=(-f docker-compose.windows-folders.yml)
+fi
 compose up -d --wait --wait-timeout 180 mapcore-db redis
 compose run --rm --no-deps -T backend python scripts/deployment_bootstrap.py initialize
 check_idle
 up=(up -d --no-deps --wait --wait-timeout 180)
 if [ "$BUILD" = 1 ]; then up+=(--force-recreate); fi
 compose "${up[@]}" backend biolab-runner frontend
+if ((${#windows_picker[@]})); then
+  "${windows_picker[@]}" -Mode Start
+fi
 # Reuse the singleton Windows notification bridge for NTFS host writes.
 if [ -n "${WSL_INTEROP:-}" ] && command -v powershell.exe >/dev/null && command -v wslpath >/dev/null; then
   win_root="$(wslpath -w "$PROJECT_ROOT")"

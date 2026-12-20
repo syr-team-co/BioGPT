@@ -360,12 +360,13 @@ const normalizePreviewUrl = (url: string, filePath?: string): string => {
 };
 
 type DocxPreviewProps = {
+  readOnly?: boolean;
   url: string;
   fileName: string;
   onSave: (blob: Blob) => Promise<void>;
 };
 
-const DocxPreview: React.FC<DocxPreviewProps> = ({ url, fileName, onSave }) => {
+const DocxPreview: React.FC<DocxPreviewProps> = ({ url, fileName, onSave, readOnly }) => {
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const styleRef = useRef<HTMLDivElement | null>(null);
   const [loading, setLoading] = useState(false);
@@ -482,7 +483,7 @@ const DocxPreview: React.FC<DocxPreviewProps> = ({ url, fileName, onSave }) => {
           {error && <Tag color="error">Preview Error</Tag>}
         </div>
         <Space className="document-toolbar-actions" size={8} wrap>
-          {editMode ? (
+          {readOnly ? <Tag>Read-only</Tag> : editMode ? (
             <>
               <Button size="small" icon={<CloseOutlined />} onClick={() => setEditMode(false)} disabled={saving}>
                 Cancel
@@ -524,12 +525,13 @@ type PdfTextPatch = {
 };
 
 type PdfPreviewProps = {
+  readOnly?: boolean;
   url: string;
   fileName: string;
   onSave: (blob: Blob) => Promise<void>;
 };
 
-const PdfPreview: React.FC<PdfPreviewProps> = ({ url, fileName, onSave }) => {
+const PdfPreview: React.FC<PdfPreviewProps> = ({ url, fileName, onSave, readOnly }) => {
   const [editMode, setEditMode] = useState(false);
   const [saving, setSaving] = useState(false);
   const [zoom, setZoom] = useState(125);
@@ -634,7 +636,7 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({ url, fileName, onSave }) => {
           <Tooltip title="Zoom in">
             <Button aria-label="Zoom in" size="small" icon={<ZoomInOutlined />} onClick={() => setZoom((value) => Math.min(200, value + 25))} />
           </Tooltip>
-          {editMode ? (
+          {readOnly ? <Tag>Read-only</Tag> : editMode ? (
             <>
               <Button data-bio-help="files.pdfAdd" size="small" onClick={addPatch}>Add Text</Button>
               <Button data-bio-help="files.pdfCancel" size="small" icon={<CloseOutlined />} onClick={() => { setEditMode(false); setPatches([]); }} disabled={saving}>Cancel</Button>
@@ -726,14 +728,14 @@ const FileManager: React.FC<IFileProps> = () => {
   const byPath = useMemo(() => indexFileTree(tree), [tree]);
 
   const onCheck: DirectoryTreeProps['onCheck'] = keys => {
-    setCheckedKeys((Array.isArray(keys) ? keys : keys.checked).filter(key => byPath.has(String(key))));
+    setCheckedKeys((Array.isArray(keys) ? keys : keys.checked).filter(key => byPath.has(String(key)) && !byPath.get(String(key))?.disableCheckbox));
   };
 
   const handleBatchDelete = async () => {
     // Only explicitly selected entries. A selected parent already includes its children.
     const selected = new Set(checkedKeys.map(String));
     const items = Array.from(selected).filter(key => {
-      if (!byPath.has(key)) return false;
+      if (!byPath.has(key) || byPath.get(key)?.disableCheckbox) return false;
       for (let parent = folders.parent(key); parent; parent = folders.parent(parent)) {
         if (selected.has(parent)) return false;
       }
@@ -758,7 +760,7 @@ const FileManager: React.FC<IFileProps> = () => {
     const visible: string[] = [];
     const expanded = new Set(visibleExpandedKeys);
     const visit = (rows: typeof tree) => rows.forEach(row => {
-      if (row.isLeaf) visible.push(row.key);
+      if (row.isLeaf && !row.disableCheckbox) visible.push(row.key);
       else if (expanded.has(row.key)) visit(row.children || []);
     });
     if (!checkedKeys.length) visit(filtered);
@@ -774,6 +776,7 @@ const FileManager: React.FC<IFileProps> = () => {
   const [saveLoading, setSaveLoading] = useState(false);
   const [figNotesSaveLoading, setFigNotesSaveLoading] = useState(false);
   const [currentFilePath, setCurrentFilePath] = useState('');
+  const readOnly = Boolean(byPath.get(currentFilePath)?.readOnly);
   const currentFileBaseName = useMemo(() => getPathBaseName(currentFilePath), [currentFilePath]);
 
   useEffect(() => {
@@ -999,13 +1002,24 @@ const FileManager: React.FC<IFileProps> = () => {
         <Tag color="blue">{node.children?.length} projects</Tag>
       </div>;
     }
+    const entry = byPath.get(path);
+    if (entry?.readOnly) return <div className="file-tree-node" title="Read-only Windows data"
+      onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = 'none'; }}
+      onDrop={event => { event.preventDefault(); event.stopPropagation(); }}>
+      <span className="file-tree-node__name">{entry.title}</span>
+      {!node.isLeaf && <>
+        {entry.title === 'raw' && <Tag>Read-only</Tag>}
+        <Button data-bio-help="files.refreshFolder" aria-label="Refresh folder" size="small" type="text"
+          icon={<ReloadOutlined />} onClick={e => { e.stopPropagation(); void refreshContents(path); }} />
+      </>}
+    </div>;
     const refreshParent = () => getFileDirs(folders.parent(path));
     return node.isLeaf
       ? <TreeTitle treeData={node} refreshFileList={refreshParent} />
-      : <TreeTitleWithMenu treeData={node} refreshFileList={refreshParent}
+      : <TreeTitleWithMenu treeData={node} protectRoot={entry?.windowsLink} refreshFileList={refreshParent}
           refreshContents={() => refreshContents(path)} failed={folders.failed.has(path)}
           handleDropUpload={handleDropUpload} />;
-  }, [folders, revision, getFileDirs, refreshContents, handleDropUpload]);
+  }, [byPath, folders, revision, getFileDirs, refreshContents, handleDropUpload]);
 
   const onSelect: DirectoryTreeProps['onSelect'] = (keys, info) => {
     // DirectoryTree's Shift range can include an otherwise non-selectable row.
@@ -1037,7 +1051,7 @@ const FileManager: React.FC<IFileProps> = () => {
       title={
         <div className="data-notes-title">
           <span data-bio-help="files.notes" className="data-notes-title-text">Data Notes</span>
-          {currentFilePath && (
+          {currentFilePath && !readOnly && (
             !isEditingNotes ? (
               <Button data-bio-help="files.notes" type="text" icon={<EditOutlined />} size="small" onClick={() => { setEditingNotes(previewData.dataNotes || previewData.metaText || ''); setIsEditingNotes(true); }}>Edit</Button>
             ) : (
@@ -1070,7 +1084,7 @@ const FileManager: React.FC<IFileProps> = () => {
         title={
           <div className="data-notes-title">
             <span data-bio-help="files.figNotes" className="data-notes-title-text">Fig Notes</span>
-            {currentFilePath && previewData.type === 'image' && (
+            {currentFilePath && !readOnly && previewData.type === 'image' && (
               !isEditingFigNotes ? (
                 <Button data-bio-help="files.figNotes" type="text" icon={<EditOutlined />} size="small" onClick={() => { setEditingFigNotes(notesText); setIsEditingFigNotes(true); }}>Edit</Button>
               ) : (
@@ -1122,14 +1136,14 @@ const FileManager: React.FC<IFileProps> = () => {
           { previewData.type === 'txt' && <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'monospace', fontSize: '12px' }}>{previewData.txtResult}</pre> }
           { previewData.type === 'notebook' && <NotebookPreview notebook={previewData.notebookResult} /> }
           { previewData.type === 'pdf' && resolvedDownloadUrl && (
-            <PdfPreview
+            <PdfPreview readOnly={readOnly}
               url={resolvedDownloadUrl}
               fileName={currentFileBaseName}
               onSave={(blob) => handleSaveCurrentFileBlob(blob, 'application/pdf')}
             />
           ) }
           { previewData.type === 'docx' && resolvedDownloadUrl && (
-            <DocxPreview
+            <DocxPreview readOnly={readOnly}
               url={resolvedDownloadUrl}
               fileName={currentFileBaseName}
               onSave={(blob) => handleSaveCurrentFileBlob(blob, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')}

@@ -2,7 +2,25 @@
 
 syrBioGPT is a local AI workbench for bioinformatics and biomedical data analysis. You describe a research question in plain language. An AI Specialist writes a task card you can review, and only after you confirm it does the Specialist run the analysis inside an isolated container. Results, code and every step are kept in the project folder, so a task can be inspected, rerun or resumed.
 
-Current version: `0.1.2` · Intended use: one machine, trusted users, Docker deployment (Linux x86_64 or Windows with WSL2)
+[**Desktop preview · Windows & macOS**](https://github.com/syr-team-co/BioGPT/releases/tag/v0.1.2-desktop.1) · [Install from source](#requirements-for-deploying-from-source) · [License](LICENSE)
+
+**Preview builds for testing only.** Both installers are unsigned. The macOS build is not notarized or tested on Mac hardware. [Read the setup notes](#desktop-installers-preview) before downloading.
+
+## Watch BioGPT in action
+
+**Edit a figure in Studio · [30 s MP4](https://github.com/syr-team-co/BioGPT/raw/v0.1.2-desktop.1/docs/media/studio-edit.mp4)**
+Select a region of a PDF, ask for new colors and count labels, then compare the edit with the original.
+
+[![Studio demo: edit bars F, G and H, then compare both versions](docs/media/studio-edit.gif)](https://github.com/syr-team-co/BioGPT/raw/v0.1.2-desktop.1/docs/media/studio-edit.mp4)
+
+| [Review a completed analysis · 20 s](https://github.com/syr-team-co/BioGPT/raw/v0.1.2-desktop.1/docs/media/visual-cortex-walkthrough.mp4) | [Link a Windows folder · 17 s](https://github.com/syr-team-co/BioGPT/raw/v0.1.2-desktop.1/docs/media/windows-folder.mp4) |
+| :--- | :--- |
+| [![Review task calls and preview a mouse visual cortex UMAP](docs/media/visual-cortex-walkthrough.gif)](https://github.com/syr-team-co/BioGPT/raw/v0.1.2-desktop.1/docs/media/visual-cortex-walkthrough.mp4) | [![Open a project in Workspace and inspect read-only input files](docs/media/windows-folder.gif)](https://github.com/syr-team-co/BioGPT/raw/v0.1.2-desktop.1/docs/media/windows-folder.mp4) |
+| Inspect 13 tool calls and open a UMAP from a completed task. | Open a data folder without copying it, then check the read-only inputs in Files. |
+
+The videos have English captions and no audio. The analysis clip shows a completed example in an earlier UI. The Studio and Windows clips use sample data and simulated responses in the current UI, not live model timings. Windows folder linking requires Docker Engine inside WSL2.
+
+Current version: `0.1.2` · Local Docker deployment for trusted users on one machine.
 
 syrBioGPT is a vibe-coding project: the author designs and directs it, and AI coding assistants write the code.
 
@@ -141,7 +159,18 @@ Design details are in [`docs/model-providers.md`](docs/model-providers.md).
 
 ## Quick start
 
-### Requirements
+### Desktop installers (preview)
+
+[**Get the desktop pre-release and SHA-256 files**](https://github.com/syr-team-co/BioGPT/releases/tag/v0.1.2-desktop.1). These packages include the BioGPT application, not Docker images, projects or credentials. First setup needs internet access and about 30 GB of free space. You do not need a Git checkout.
+
+- [Windows x64 guide](packaging/windows/README.md) · `BioGPT-Setup.exe` can connect to an existing deployment or guide WSL2 and Docker setup. A new PC may require administrator approval and a restart. A complete clean-PC installation has not been verified.
+- [macOS guide](packaging/macos/README.md) · `BioGPT-macOS.zip` contains a universal app for Apple Silicon and Intel. The launcher can guide Docker Desktop installation. It has not been tested on Mac hardware.
+
+Both packages are unsigned test builds. The macOS app is not notarized. Check your file against its SHA-256 before use. A matching digest checks the download, not the identity of the publisher. If your OS blocks the installer, do not bypass the warning. Use the source instructions below or wait for a signed build.
+
+After installation, open **BioGPT** from the desktop and configure a model in **Settings**. Linking an existing installation does not upgrade or copy its data.
+
+### Requirements for deploying from source
 
 - Docker Engine or Docker Desktop (Linux containers) with Docker Compose.
 - Git.

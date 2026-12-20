@@ -1,4 +1,16 @@
 export const canvasHelp = {
+  'canvas.find': [
+    'Find in this project',
+    'Press Ctrl+K or ⌘K to find tasks and Specialists. Type at least two characters to include published files and nearby inputs. Use ↑ ↓ and Enter to open.',
+  ],
+  'canvas.guide': [
+    'Find your next step',
+    'Jump to a plan, a Run or a result without changing it. Turn off canvas hints inside Guide for a more compact view.',
+  ],
+  'canvas.draft': [
+    'Try the example in Chat',
+    'Choose a Specialist to add the example to a draft. Review it before you send; nothing runs automatically.',
+  ],
   'canvas.example': [
     'Copy a sample request',
     'Paste it into Specialist Chat and adjust the files or goal. Copying does not send a message or create a task.',
@@ -13,11 +25,15 @@ export const canvasHelp = {
   ],
   'canvas.details': [
     "Open task details",
-    "Open the full plan or results and keep the panel open. Click the card to trace dependencies, or drag the card to rearrange it.",
+    "Double-click to keep details open. Click once to trace dependencies, or drag the card to rearrange it.",
   ],
   'canvas.inputs': [
     "Find task inputs",
     "Inspect the files and folders used by this task. Copy a path into Chat to request another analysis on the same data.",
+  ],
+  'canvas.issue': [
+    "View issue",
+    "Check the failure reason, recorded Tool Calls and any saved results before deciding whether to retry.",
   ],
   'canvas.outputs': [
     "Open task outputs",
@@ -29,7 +45,7 @@ export const canvasHelp = {
   ],
   'canvas.tools': [
     "Inspect Tool Calls",
-    "Select a task card to view the operations that ran, their output and any errors. Check the last call before retrying.",
+    "Use Tools or Tool Calls on a task to see recorded operations, outputs and errors. Check the last call before retrying.",
   ],
   'canvas.team': [
     "Your project team",

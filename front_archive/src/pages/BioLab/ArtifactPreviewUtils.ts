@@ -19,7 +19,8 @@ export async function loadArtifactPreview(path: string, apiBaseUrl = '', signal?
     const url = String(value || '').trim();
     return url.startsWith('/') && !url.startsWith('//') ? `${base}${url}` : url;
   };
-  return {...data, previewUrl:fileUrl(data.previewUrl), imgResult:fileUrl(data.imgResult), downloadUrl:fileUrl(data.downloadUrl)};
+  return {...data, previewUrl:fileUrl(data.previewUrl), imgResult:fileUrl(data.imgResult),
+    ...(data.thumbnailUrl ? {thumbnailUrl:fileUrl(data.thumbnailUrl)} : {}), downloadUrl:fileUrl(data.downloadUrl)};
 }
 
 /** Aborting alone is insufficient: a completed/uncancellable old request may still settle. */

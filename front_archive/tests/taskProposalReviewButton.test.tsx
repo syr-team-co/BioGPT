@@ -46,7 +46,8 @@ for (const status of ['applied', 'discarded', 'cancelled', 'aborted']) {
 const graph = readFileSync(require.resolve('../src/pages/BioLab/components/PlanGraph.tsx'), 'utf8');
 assert.match(graph, /onReview=\{id => requestCardCommand\('review-proposal', id\)\}/,
   'The original graph card routes to Review, not Modify Chat');
-assert.match(graph, /destroyTooltipOnHide=\{false\}/, 'Leaving the card must not unmount its Review modal');
+assert.match(graph, /detailsPinned && ctx.drawerHost.current && <Drawer/,
+  'Review mounts in the pinned task drawer, not the transient hover preview');
 assert.doesNotMatch(graph, /Review the plan, inputs, outputs, planned Skills/,
   'Full approval instructions belong in task details, not the narrow canvas card');
 assert.doesNotMatch(graph, /· Previous version available|Original completed/,

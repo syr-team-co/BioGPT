@@ -218,12 +218,24 @@ def test_chat_loop_returns_bad_inputs_and_repairs_in_same_turn(live, monkeypatch
     monkeypatch.setattr(routes, "_bind_execution_action_planned_skills", lambda *a, **kw: {})
     calls = []
 
+    def submit(path):
+        # Chat advertises the compact plan. Extra legacy storage fields would
+        # reject both calls at schema validation before checking either input.
+        return "submit_plan", {
+            "plan": {
+                "title": "Inspect inputs",
+                "specialist_plan": ["Read inputs", "Write and verify the report"],
+                "inputs": [path],
+                "expected_outputs": ["report.md"],
+            }
+        }
+
     def stream(**kwargs):
         request = kwargs["kwargs"]
         calls.append(request)
         step = len(calls)
         if step == 1:
-            name, args = "submit_plan", {"plan": plan(inputs=["outputs/guessed/input.csv"])}
+            name, args = submit("outputs/guessed/input.csv")
         elif step == 2:
             receipt = request["messages"][-1]["content"]
             assert "outputs/guessed/input.csv" in receipt and "not saved" in receipt
@@ -231,7 +243,7 @@ def test_chat_loop_returns_bad_inputs_and_repairs_in_same_turn(live, monkeypatch
             name, args = "project_files", {"operation": "list", "path": "raw"}
         else:
             assert step == 3 and "input.csv" in request["messages"][-1]["content"]
-            name, args = "submit_plan", {"plan": plan(inputs=["raw/input.csv"])}
+            name, args = submit("raw/input.csv")
         if provider:
             return json.dumps({"tool": name, "args": args}), []
         return "", [

@@ -97,7 +97,7 @@ export async function taskBundleRequest(api: string, project: string, path: stri
   }
 }
 
-export type TaskCardCommand = { type: 'start' | 'modify' | 'edit-plan' | 'regenerate' | 'review-proposal' | 'checkpoint' | 'rerun' | 'delete' | 'discard-run' | 'discard-plan' | 'stop' | 'cancel-run' | 'withdraw';
+export type TaskCardCommand = { type: import('../TaskResults').TaskTab | 'start' | 'modify' | 'edit-plan' | 'regenerate' | 'review-proposal' | 'checkpoint' | 'rerun' | 'delete' | 'discard-run' | 'discard-plan' | 'stop' | 'cancel-run' | 'withdraw';
   actionId?: string; planningRunId?: string; token: number; consumed: () => void };
 
 export default function TaskRunToolbar({ action, apiBaseUrl, projectPath, executionSessionId, onSelect, onRun, command, startDisabled = false, startLoading = false }: {
@@ -109,7 +109,9 @@ export default function TaskRunToolbar({ action, apiBaseUrl, projectPath, execut
   startLoading?: boolean;
 }) {
   const [selected, setSelected] = useState('current');
-  const [busy, setBusy] = useState(false);
+  const [mutating, setBusy] = useState(false);
+  const [selecting, setSelecting] = useState(false);
+  const busy = mutating || selecting;
   const [error, setError] = useState('');
   const [planningOpen, setPlanningOpen] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -140,19 +142,20 @@ export default function TaskRunToolbar({ action, apiBaseUrl, projectPath, execut
   }));
   useEffect(() => {
     selectionRequest.current += 1;
+    setSelecting(false);
     setSelected('current'); onSelect(null); publishSelection(null);
     return () => { selectionRequest.current += 1; publishSelection(null); };
   }, [projectPath, action.action_id, action.execution_run_id]);
 
   const selectRun = async (value: string) => {
     const request = ++selectionRequest.current;
-    setBusy(true);
+    setSelecting(true);
     try {
       const archived = value === 'current' ? null : normalizeExecutionSessionAction(await req('/runs/' + encodeURIComponent(value)));
       if (request !== selectionRequest.current) return;
       setSelected(value); onSelect(archived); publishSelection(archived);
-    } catch (e) { message.error(String(e)); }
-    finally { if (request === selectionRequest.current) setBusy(false); }
+    } catch (e) { if (request === selectionRequest.current) message.error(String(e)); }
+    finally { if (request === selectionRequest.current) setSelecting(false); }
   };
 
   const refreshDraft = async (id: string, request = ++planningRequest.current) => {
@@ -319,8 +322,11 @@ export default function TaskRunToolbar({ action, apiBaseUrl, projectPath, execut
     handledCommand.current = command.token;
     command.consumed();
     if (command.actionId && command.actionId !== action.action_id) return;
-    // A canvas command always targets the live task, not the selected archive.
+    // A canvas command always targets the live task. Ignore late archive reads.
+    selectionRequest.current += 1;
+    setSelecting(false);
     setSelected('current'); onSelect(null); publishSelection(null);
+    if (command.type === 'results' || command.type === 'plan' || command.type === 'activity') return;
     if (command.type === 'review-proposal' && action.authority !== 'mapcore') void reviewPlanning(command.planningRunId);
     else if (command.type === 'start' && pending && onRun && !startDisabled) void onRun(action).catch(e => message.error(String(e)));
     else if (command.type === 'withdraw') void control('withdraw').catch(e => message.error(String(e)));
@@ -355,7 +361,7 @@ export default function TaskRunToolbar({ action, apiBaseUrl, projectPath, execut
   return <>
     <Space size={6} wrap style={{ justifyContent: 'space-between', width: '100%' }}>
       {phase === 'after' && history.length > 0 && <div>
-        <Select data-bio-help="canvas.version" size="small" aria-label="Switch version" value={selected} loading={busy}
+        <Select data-bio-help="canvas.version" size="small" aria-label="Switch version" value={selected} loading={selecting} disabled={mutating}
           style={{ width: 270, maxWidth: '100%', marginTop: 6 }}
           onChange={(value) => void selectRun(value)} options={[
             { value: 'current', label: `v${action.delivery_version || action.plan_version || 1} · Current` },

@@ -208,8 +208,9 @@ export const renderPlanDetails = (
     });
     if (executionAction) {
       return (
-        <div style={{ width: '100%', maxHeight: 560, overflowY: 'auto' }}>
+        <div style={{ width: '100%', maxHeight: step.task_detail_panel ? undefined : 560, overflowY: step.task_detail_panel ? undefined : 'auto' }}>
           <ExecutionActionCard
+            panel={!!step.task_detail_panel}
             command={step.task_card_command}
             action={executionAction}
             executionSessionId={String(step.execution_session_id || '')}

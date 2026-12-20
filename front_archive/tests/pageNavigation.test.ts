@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { canonicalPath, legacyPageRedirect, pageDocumentTitle, RESEARCH_WORKSPACE, TASK_STUDIO, SPECIALIST_HUB } from '../src/routers/pageNavigation';
 
-assert.equal(RESEARCH_WORKSPACE.label, 'Workerspace');
+assert.equal(RESEARCH_WORKSPACE.label, 'Workspace');
 assert.equal(TASK_STUDIO.label, 'Studio');
-assert.equal(SPECIALIST_HUB.label, 'Specialist Hub');
+assert.equal(SPECIALIST_HUB.label, 'Specialists');
 assert.equal(SPECIALIST_HUB.path, '/specialists');
 for (const old of ['/', '/projects', '/projects/', '/biolab']) {
   assert.equal(canonicalPath(old), '/workerspace');

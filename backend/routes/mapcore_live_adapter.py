@@ -167,6 +167,13 @@ def actions(bound, data, operation):
         if not found:
             raise ValueError("Execution Session not found for this Specialist")
         sid, metadata = found
+        cursor = None
+        if data.get("view") == "selected" and data.get("after_sequence"):
+            try:
+                cursor = (str(data.get("known_run_id") or ""), int(data["after_sequence"]),
+                          str(data.get("after_call_id") or ""))
+            except (TypeError, ValueError):
+                pass  # Old/invalid cursors simply read a full snapshot.
         return {
             **{
                 k: metadata.get(k)
@@ -180,7 +187,8 @@ def actions(bound, data, operation):
             },
             "authority": "mapcore",
             "execution_session": bound.tasks().session_view(
-                sid, selected_action_id=aid or None, selected_only=data.get("view") == "selected"
+                sid, selected_action_id=aid or None, selected_only=data.get("view") == "selected",
+                receipt_cursor=cursor
             ),
         }
     state, action = bound.tasks().current(aid)
@@ -326,6 +334,8 @@ def task_api(bound, endpoint, values, data):
     if endpoint == "task_updates":
         from backend.services.mapcore.read_models import task_updates
 
+        if data.get("view") == "changes":
+            return task_updates(bound, with_revision=True, since=data.get("since"))
         return task_updates(bound)
     return None
 

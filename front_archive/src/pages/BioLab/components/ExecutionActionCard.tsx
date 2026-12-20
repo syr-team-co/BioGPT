@@ -1,9 +1,13 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Collapse, Spin, Tag } from 'antd';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Button, Collapse, Spin, Tag, Tabs } from 'antd';
 import TaskRunToolbar, { TaskCardCommand } from './TaskRunToolbar';
 import TaskText from './TaskText';
+import TaskResultGallery from './TaskResultGallery';
+import type { TaskTab } from '../TaskResults';
+import { taskActivityCalls } from '../TaskCardPresentation';
 import TaskResultHistory from './TaskResultHistory';
 import TaskPhaseContent from './TaskPhaseContent';
+import TaskProgress from './TaskProgress';
 import CompactPathList from './CompactPathList';
 import CopyPathButton from './CopyPathButton';
 import { workspaceFilePath } from '../WorkspaceFilePath';
@@ -23,6 +27,7 @@ import type {
 
 export interface ExecutionActionCardProps {
   command?: TaskCardCommand;
+  panel?: boolean;
   action: ExecutionSessionAction;
   executionSessionId?: string;
   confirming?: boolean;
@@ -284,6 +289,7 @@ const ExecutionActionCard = ({
   onOpenArtifactPreview,
   onShowToolCalls,
   command,
+  panel = false,
 }: ExecutionActionCardProps) => {
   const [historicalAction, setHistoricalAction] = useState<ExecutionSessionAction | null>(null);
   const action = historicalAction || latestAction;
@@ -291,6 +297,17 @@ const ExecutionActionCard = ({
   const view = taskCardState(action);
   const isPostRun = view.phase === 'after';
   const startIssue = taskStartIssue(action);
+  const failed = lifecycle === 'failed' || lifecycle === 'needs_attention';
+  const defaultTab: TaskTab = view.phase === 'before' ? 'plan' : isPostRun && !failed ? 'results' : 'activity';
+  const requestedTab = command?.type === 'results' || command?.type === 'plan' || command?.type === 'activity'
+    ? command.type : undefined;
+  const [chosen, setChosen] = useState<TaskTab | undefined>(requestedTab);
+  const tab = chosen === 'results' && !isPostRun ? defaultTab : chosen || defaultTab;
+  const { latest } = taskActivityCalls(action);
+  const showGallery = panel && tab === 'results' && isPostRun && action.result_status !== 'discarded';
+  useEffect(() => {
+    if (command) setChosen(requestedTab);
+  }, [command?.token]);
   const bundle = action.output_bundle || null;
   const scopedOutput = action.authority === 'mapcore' && !!action.execution_run_id && !historicalAction;
   const recordedRootPath = String(bundle?.root_path || action.output_dir || '').trim();
@@ -317,71 +334,60 @@ const ExecutionActionCard = ({
     [directorySignature, standardBundleDirectories, scopedOutput],
   );
   const fallbackFiles = useMemo(() => scopedOutput ? [] : legacyOutputFiles(action), [fallbackSignature, scopedOutput]);
-  const bundleRequest = useRef(0);
-  const [bundleFiles, setBundleFiles] = useState<ExecutionActionOutputFile[]>(
-    providedBundleFiles.length > 0 ? providedBundleFiles : fallbackFiles,
-  );
-  const [bundleDirectories, setBundleDirectories] = useState<string[]>(providedBundleDirectories);
-  const [bundleLoading, setBundleLoading] = useState(false);
-  const [bundleLoaded, setBundleLoaded] = useState(!recordedRootPath);
-  const [bundleError, setBundleError] = useState('');
   const [localConfirming, setLocalConfirming] = useState(false);
-
+  const [outputsOpen, setOutputsOpen] = useState(false);
+  const outputKey = JSON.stringify([apiBaseUrl, currentFolder, action.action_id, action.execution_run_id,
+    action.version, recordedRootPath, bundle?.file_count, !!historicalAction]);
+  const [listing, setListing] = useState<{
+    key: string; files?: ExecutionActionOutputFile[]; directories?: string[]; truncated?: boolean; error?: string;
+  }>();
+  // Archive records are immutable evidence. Never fill an empty archive from the
+  // current directory, even for one render while another request resolves.
+  const remote = !historicalAction && !!recordedRootPath && !!currentFolder;
+  const loaded = remote && listing?.key === outputKey ? listing : undefined;
+  const bundleFiles = loaded?.files || (providedBundleFiles.length ? providedBundleFiles : fallbackFiles);
+  const bundleDirectories = loaded?.directories || providedBundleDirectories;
+  const bundleLoaded = !remote || !!loaded?.files;
+  const bundleError = loaded?.error;
+  const bundleLoading = !bundleLoaded && !bundleError && isPostRun && (showGallery || outputsOpen)
+    && action.result_status !== 'discarded';
+  const retryBundle = () => setListing(undefined);
   useEffect(() => {
-    bundleRequest.current += 1;
-    setBundleFiles(providedBundleFiles.length > 0 ? providedBundleFiles : fallbackFiles);
-    setBundleDirectories(providedBundleDirectories);
-    // A task action may only carry representative files. When a root is present,
-    // expand it through the guarded API so chat and canvas show the real directory.
-    // Historical files are pinned evidence, not a fresh browse of a directory
-    // which may now contain another Run's results.
-    setBundleLoaded(!!historicalAction || !recordedRootPath);
-    setBundleLoading(false);
-    setBundleError('');
-    return () => { bundleRequest.current += 1; };
-  }, [action.action_id, action.execution_run_id, action.version, !!historicalAction, recordedRootPath, bundle?.file_count, fallbackFiles, providedBundleDirectories, providedBundleFiles]);
-
-  const loadOutputBundle = useCallback(async () => {
-    const rootPath = recordedRootPath;
-    if (historicalAction || bundleLoaded || bundleLoading || !rootPath || !currentFolder) return;
-    const request = ++bundleRequest.current;
-    setBundleLoading(true);
-    setBundleError('');
-    try {
-      const query = new URLSearchParams({ project_path: currentFolder, root_path: rootPath, action_id: action.task_root_dir ? action.action_id : '',
-        ...(action.authority === 'mapcore' && action.execution_run_id ? { run_id: action.execution_run_id } : {}) });
-      const response = await fetch(`${apiBaseUrl}/api/files/output-bundle?${query.toString()}`);
-      const payload = await response.json().catch(() => null);
-      if (request !== bundleRequest.current) return;
-      if (!response.ok || (payload?.code != null && Number(payload.code) !== 200)) {
-        throw new Error(String(payload?.msg || payload?.message || `Request failed (${response.status})`));
-      }
-      const data = payload?.data || payload || {};
-      const files = Array.isArray(data.files)
-        ? data.files
-          .map((item: any) => ({
-            name: String(item?.name || '').trim() || undefined,
-            path: String(item?.path || '').trim(),
-            relative_path: String(item?.relative_path || '').trim() || undefined,
-            directory: String(item?.directory || '').trim() || undefined,
-            media_type: String(item?.media_type || '').trim() || undefined,
-            size_bytes: Number(item?.size_bytes || 0),
-            previewable: typeof item?.previewable === 'boolean' ? item.previewable : undefined,
-          }))
-          .filter((item: ExecutionActionOutputFile) => !!item.path)
-        : [];
-      setBundleFiles(uniqueFiles(files));
-      setBundleDirectories(Array.from(new Set([
-        ...standardBundleDirectories,
-        ...(Array.isArray(data.directories) ? data.directories : []),
-      ].map((item) => String(item || '').trim()).filter(Boolean))));
-      setBundleLoaded(true);
-    } catch (error) {
-      if (request === bundleRequest.current) setBundleError(error instanceof Error ? error.message : "Unable to read the output directory");
-    } finally {
-      if (request === bundleRequest.current) setBundleLoading(false);
-    }
-  }, [apiBaseUrl, action.action_id, action.task_root_dir, action.execution_run_id, action.authority, !!historicalAction, recordedRootPath, bundleLoaded, bundleLoading, currentFolder, standardBundleDirectories]);
+    if (!bundleLoading) return;
+    const controller = new AbortController();
+    const query = new URLSearchParams({ project_path: currentFolder, root_path: recordedRootPath,
+      action_id: action.task_root_dir ? action.action_id : '',
+      ...(scopedOutput ? { run_id: action.execution_run_id! } : {}) });
+    fetch(`${apiBaseUrl}/api/files/output-bundle?${query}`, { signal: controller.signal })
+      .then(async response => {
+        const payload = await response.json().catch(() => null);
+        if (controller.signal.aborted) return;
+        if (!response.ok || (payload?.code != null && Number(payload.code) !== 200)) {
+          throw new Error(String(payload?.msg || payload?.message || `Request failed (${response.status})`));
+        }
+        const data = payload?.data || payload || {};
+        if (!Array.isArray(data.files)) throw new Error('Invalid output listing. Please retry.');
+        const files = data.files
+            .map((item: any) => ({
+              name: String(item?.name || '').trim() || undefined,
+              path: String(item?.path || '').trim(),
+              relative_path: String(item?.relative_path || '').trim() || undefined,
+              directory: String(item?.directory || '').trim() || undefined,
+              media_type: String(item?.media_type || '').trim() || undefined,
+              size_bytes: Number(item?.size_bytes || 0),
+              previewable: typeof item?.previewable === 'boolean' ? item.previewable : undefined,
+            }))
+            .filter((item: ExecutionActionOutputFile) => !!item.path);
+        const directories = Array.from(new Set([
+          ...standardBundleDirectories, ...(Array.isArray(data.directories) ? data.directories : []),
+        ].map(item => String(item || '').trim()).filter(Boolean)));
+        setListing({ key: outputKey, files: uniqueFiles(files), directories, truncated: !!data.truncated });
+      }).catch(error => {
+        if (!controller.signal.aborted) setListing({ key: outputKey,
+          error: error instanceof Error ? error.message : 'Unable to read the output directory' });
+      });
+    return () => controller.abort();
+  }, [bundleLoading, outputKey, scopedOutput, action.task_root_dir, standardBundleDirectories]);
 
   const openArtifact = (file: ExecutionActionOutputFile) => {
     if (!onOpenArtifactPreview || !file.path) return;
@@ -403,9 +409,42 @@ const ExecutionActionCard = ({
   const hasRelocatedFiles = bundleFiles.some((file) => !normalizeDisplayPath(file.path).startsWith(normalizeDisplayPath(recordedRootPath).replace(/\/+$/, '') + '/'));
   const rootPath = hasRelocatedFiles ? 'outputs' : recordedRootPath;
   const outputTree = useMemo(
-    () => buildOutputTree(hasRelocatedFiles ? [] : bundleDirectories, bundleFiles, rootPath),
-    [bundleDirectories, bundleFiles, rootPath],
+    () => outputsOpen ? buildOutputTree(hasRelocatedFiles ? [] : bundleDirectories, bundleFiles, rootPath)
+      : { directories: [], files: [] },
+    [outputsOpen, hasRelocatedFiles, bundleDirectories, bundleFiles, rootPath],
   );
+
+  const allFiles = (<div key={'tree:' + outputKey} style={{ display: 'grid', gap: 6 }}>
+    <span data-bio-help="canvas.outputs"><strong>{panel ? 'All files' : 'Output'}</strong></span>
+    {!rootPath && bundleFiles.length === 0 ? <span>No output files recorded.</span> : (
+      <Collapse size="small" activeKey={outputsOpen ? ['outputs'] : []} onChange={activeKeys => {
+        const keys = Array.isArray(activeKeys) ? activeKeys : [activeKeys];
+        setOutputsOpen(keys.includes('outputs'));
+        if (keys.includes('outputs') && bundleError) retryBundle();
+      }} items={[{
+        key: 'outputs',
+        extra: rootPath ? <CopyPathButton path={workspaceFilePath(rootPath, currentFolder)} /> : undefined,
+        label: <span style={{ display: 'inline-flex', alignItems: 'flex-start', gap: 6, minWidth: 0 }}>
+          <FolderOpenOutlined style={{ marginTop: 3 }} />
+          <span style={{ overflowWrap: 'anywhere' }}>{rootPath || `${bundleFiles.length} files`}</span>
+        </span>,
+        children: <div style={{ display: 'grid', gap: 6 }}>
+          {bundleLoading && <Spin size="small" />}
+          {bundleError && <div role="alert" style={{ color: '#b91c1c' }}>{bundleError} <Button size="small" onClick={retryBundle}>Retry</Button></div>}
+          {!bundleLoading && !bundleError && bundleFiles.length === 0 && <div>No files found in the output directory.</div>}
+          {outputTree.directories.map(directory => <OutputDirectoryBranch key={directory.path} node={directory}
+            onOpen={openArtifact} previewEnabled={!!onOpenArtifactPreview} rootPath={rootPath} projectPath={currentFolder} />)}
+          {outputTree.files.map(file => <OutputFileRow key={file.path} file={file}
+            onOpen={openArtifact} previewEnabled={!!onOpenArtifactPreview} projectPath={currentFolder} />)}
+          {(loaded?.truncated ?? bundle?.truncated) && <div style={{ color: '#b45309' }}>The file list has been truncated.</div>}
+        </div>,
+      }]} />
+    )}
+  </div>);
+  const history = (<TaskResultHistory key={action.action_id + ':' + action.execution_run_id}
+          apiBaseUrl={apiBaseUrl} projectPath={currentFolder} actionId={action.action_id}
+          runId={action.authority === 'mapcore' ? action.execution_run_id || '' : ''} />);
+  const summary = <TaskPhaseContent section="summary" action={action} />;
 
   return (
     <section className="execution-action-card" data-execution-action-id={action.action_id} data-task-phase={view.phase}
@@ -423,6 +462,42 @@ const ExecutionActionCard = ({
         </div>}
       </header>
 
+      {panel ? <Tabs activeKey={tab} onChange={value => setChosen(value as TaskTab)}
+        items={[
+          { key: 'results', label: 'Results', disabled: !isPostRun,
+            children: <div className="task-center-section">
+              {summary}
+              {action.result_status === 'discarded' ? <span>Outputs discarded.</span> : <>
+                {bundleLoading && !outputsOpen && <Spin size="small" />}
+                {bundleError && !outputsOpen && <div role="alert">{bundleError}
+                  <Button size="small" onClick={retryBundle}>Retry</Button>
+                </div>}
+                {bundleLoaded && !bundleError && <TaskResultGallery key={'gallery:' + outputKey}
+                  files={bundleFiles} folder={currentFolder} base={apiBaseUrl}
+                  open={onOpenArtifactPreview ? openArtifact : undefined}
+                  row={file => <OutputFileRow key={file.path} file={file} onOpen={openArtifact}
+                    previewEnabled={!!onOpenArtifactPreview} projectPath={currentFolder} />} />}
+                {allFiles}
+              </>}
+            </div> },
+          { key: 'plan', label: 'Plan', children: <div className="task-center-section">
+            {action.instruction && action.instruction !== action.title && Boolean(action.specialist_plan?.length)
+              && <div><strong>Task instructions</strong><TaskText text={action.instruction} limit={360} /></div>}
+            <TaskPhaseContent key={action.action_id + ':' + action.execution_run_id + ':' + action.version}
+              section="plan" action={action} apiBaseUrl={apiBaseUrl} projectPath={currentFolder} onOpenInput={openInput} />
+          </div> },
+          { key: 'activity', label: 'Activity', children: <div className="task-center-section">
+            <div data-testid="task-current-status"><strong>Current status</strong><div>{view.label}</div></div>
+            <TaskProgress action={action} />
+            {failed && summary}
+            {view.phase === 'before' ? <span>Execution has not started.</span> : <>
+              {latest && <span>Latest call · #{latest.sequence} {latest.tool} · {latest.status}</span>}
+              {onShowToolCalls && !historicalAction && <Button data-bio-help="canvas.tools" onClick={onShowToolCalls}>View Tool Calls</Button>}
+            </>}
+            {isPostRun && history}
+          </div> },
+        ]} /> : <>
+      <TaskProgress action={action} onTools={onShowToolCalls} />
       <TaskPhaseContent key={action.action_id + ':' + action.execution_run_id + ':' + action.version}
         action={action} onShowToolCalls={onShowToolCalls} apiBaseUrl={apiBaseUrl} projectPath={currentFolder}
         onOpenInput={openInput} />
@@ -430,36 +505,11 @@ const ExecutionActionCard = ({
       {isPostRun && <div style={{ display: 'grid', gap: 12, fontSize: 13, color: '#334155' }}>
         <div><span data-bio-help="canvas.inputs"><strong>Input</strong></span>{action.inputs.length > 0 ? <CompactPathList paths={action.inputs}
           apiBaseUrl={apiBaseUrl} projectPath={currentFolder} onOpenPath={openInput} /> : <div>No inputs recorded for this run.</div>}</div>
-        <div style={{ display: 'grid', gap: 6 }}>
-          <span data-bio-help="canvas.outputs"><strong>Output</strong></span>
-          {!rootPath && bundleFiles.length === 0 ? <span>No output files recorded.</span> : (
-            <Collapse size="small" onChange={activeKeys => {
-              const keys = Array.isArray(activeKeys) ? activeKeys : [activeKeys];
-              if (keys.includes('outputs')) void loadOutputBundle();
-            }} items={[{
-              key: 'outputs',
-              extra: rootPath ? <CopyPathButton path={workspaceFilePath(rootPath, currentFolder)} /> : undefined,
-              label: <span style={{ display: 'inline-flex', alignItems: 'flex-start', gap: 6, minWidth: 0 }}>
-                <FolderOpenOutlined style={{ marginTop: 3 }} />
-                <span style={{ overflowWrap: 'anywhere' }}>{rootPath || `${bundleFiles.length} files`}</span>
-              </span>,
-              children: <div style={{ display: 'grid', gap: 6 }}>
-                {bundleLoading && <Spin size="small" />}
-                {bundleError && <div role="alert" style={{ color: '#b91c1c' }}>{bundleError}</div>}
-                {!bundleLoading && bundleFiles.length === 0 && <div>No files found in the output directory.</div>}
-                {outputTree.directories.map(directory => <OutputDirectoryBranch key={directory.path} node={directory}
-                  onOpen={openArtifact} previewEnabled={!!onOpenArtifactPreview} rootPath={rootPath} projectPath={currentFolder} />)}
-                {outputTree.files.map(file => <OutputFileRow key={file.path} file={file}
-                  onOpen={openArtifact} previewEnabled={!!onOpenArtifactPreview} projectPath={currentFolder} />)}
-                {bundle?.truncated && <div style={{ color: '#b45309' }}>The file list has been truncated.</div>}
-              </div>,
-            }]} />
-          )}
-        </div>
-        <TaskResultHistory key={action.action_id + ':' + action.execution_run_id}
-          apiBaseUrl={apiBaseUrl} projectPath={currentFolder} actionId={action.action_id}
-          runId={action.authority === 'mapcore' ? action.execution_run_id || '' : ''} />
+        {allFiles}
+        {history}
       </div>}
+
+      </>}
 
       {lifecycle === 'awaiting_confirmation' && startIssue && <div role="status" style={{ color: '#b45309', fontSize: 12 }}>{startIssue}</div>}
       <TaskRunToolbar action={latestAction} apiBaseUrl={apiBaseUrl} projectPath={currentFolder}

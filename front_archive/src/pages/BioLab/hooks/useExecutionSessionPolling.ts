@@ -46,7 +46,7 @@ export function useExecutionSessionPolling(options: UseExecutionSessionPollingOp
       document.removeEventListener('visibilitychange', recover);
       window.removeEventListener('focus', recover);
     };
-  }, [options.currentFolder, options.terminalCollapsed, scope,
+  }, [options.currentFolder, options.terminalCollapsed, scope, options.consoleWorkerRef?.executionSessionId,
     options.selectedAction?.action_id, options.selectedAction?.execution_run_id,
     options.selectedAction?.status, options.selectedAction?.pause_state]);
 }

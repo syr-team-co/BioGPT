@@ -97,6 +97,8 @@ def render_preview(task, path, page=1):
 
 def tools_for(task, container, output, *, before=None, outcome=None):
     from backend.services.mapcore.query import TOOL_PARAMETERS, TOOL_DESCRIPTION
+    from backend.services.files import task_inspection
+    from backend.services.files.figure_index import FIGURE_TOOL
     visual = []
     previews = {}
     outcome = outcome if outcome is not None else {}
@@ -119,6 +121,18 @@ def tools_for(task, container, output, *, before=None, outcome=None):
         if scope == "project":
             studio_files.record_source(task["id"], path.relative_to(task["data_path"]).as_posix())
         return result({"text": "\n".join(lines[start - 1:start + 199])[:16000], "total_lines": len(lines)})
+
+    def read_bytes(name, limit):
+        path, scope = resolve_file(task, name)
+        root = task["data_path"] if scope == "project" else task["root"]
+        relative = path.relative_to(root).as_posix()
+        if not path.is_file():
+            raise ValueError("Choose a file under the project or this Studio task")
+        with open_read(root, relative) as stream:
+            raw = stream.read(limit + 1)
+        if scope == "project":
+            studio_files.record_source(task["id"], relative)
+        return path, raw
 
     def write(_ctx, args):
         path, _ = resolve_file(task, args["path"], write=True)
@@ -190,6 +204,11 @@ def tools_for(task, container, output, *, before=None, outcome=None):
             "required": list(required), "additionalProperties": False}}
     string = {"type": "string"}
     registry = {
+        "figure_sources": FIGURE_TOOL,
+        "inspect_files": {**task_inspection.INSPECT, "handler":
+            lambda ctx, args: task_inspection.inspect_batch(ctx, args, reader=read_bytes)},
+        "check_outputs": {**task_inspection.CHECK, "handler":
+            lambda ctx, args: task_inspection.inspect_batch(ctx, args, reader=read_bytes, check=True)},
         "list_dir": spec(ls, "List a project (read-only) or Studio directory. Paths in returned rows are relative to the listed directory.", {"path": string}),
         "read_file": spec(read, "Read script/report text, up to 200 lines per call.", {"path": string, "start_line": {"type": "integer", "minimum": 1}}, ("path",)),
         "write_file": spec(write, "Write ONLY this Studio task's scripts, outputs or previews. Never overwrite a project source.", {"path": string, "content": string}, ("path", "content")),
@@ -423,6 +442,8 @@ def _run(task, turn_id, message, stop):
                 "with vector PDF export. Do not change data, statistical methods, labels or scientific conclusions for "
                 "a styling request. If source code/data is missing, explain what cannot be reconstructed; never invent data. "
                 "PDF cropping/composition may be done with installed PDF libraries while retaining vectors. "
+                "When the original sources are unclear use figure_sources with the project figure path first. "
+                "Use inspect_files for related scripts and data headers together; check_outputs checks file structure only. "
                 "Inspect the original and edited figures with preview_figure before claiming an edit is complete. "
                 "Call finish_edit to record completed/blocked/answered before your final reply. Completed means changed output figures exist AND you inspected them with preview_figure. "
                 "Return actual outputs/ paths and limitations. Commands are bash; use this container's own verified R/Python environment. "

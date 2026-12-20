@@ -30,7 +30,7 @@ export const lessons = {
       { title: 'Start with a folder', caption: 'In Files, choose New Folder. Each top-level folder is a separate project.' },
       { title: 'Add your data', caption: 'Drop a file onto your project folder. Check the destination before confirming the upload.' },
       { title: 'Select the project', caption: 'Return to Research Workspace. Search for your folder in Choose a project. Use Refresh if it is new.' },
-      { title: 'Open the canvas', caption: 'Choose Work on project to see the team, task cards and files. This does not start a Run.' },
+      { title: 'Open the canvas', caption: 'Your canvas opens automatically. Use Projects to return to the overview. Opening a project never starts a Run.' },
     ],
   },
   files: {
@@ -67,8 +67,8 @@ export const lessons = {
     title: 'From chat to a Run',
     destination: RESEARCH_WORKSPACE.path, page: 'Workspace',
     steps: [
-      { title: 'Ask for a plan', caption: 'In Specialist Chat, ask for a task plan. A saved plan waits for your approval.' },
-      { title: 'Check the task card', caption: 'Open Details to check inputs and expected outputs. Use Edit to correct the plan before starting.' },
+      { title: 'Ask for a plan', caption: 'Choose a Specialist in the message bar and ask for a task plan. A saved plan waits for your approval.' },
+      { title: 'Check the task card', caption: 'Double-click the card and check inputs and expected outputs under Plan. Use Edit to correct the plan before starting.' },
       { title: 'Start the Run', caption: 'Click Run only when the plan is ready. Tool Calls shows what the Specialist is doing.' },
       { title: 'Pause or continue', caption: 'Pause waits for a safe point. Continue restarts the same Run; Resume is for interrupted work.' },
     ],
@@ -78,7 +78,7 @@ export const lessons = {
     destination: RESEARCH_WORKSPACE.path, page: 'Workspace',
     steps: [
       { title: 'Follow the inputs', caption: 'Select a task card. The moving arrows show direct input sources and which tasks use its results.' },
-      { title: 'Find the output', caption: 'Open Details on a completed task, then expand the result folder under Output.' },
+      { title: 'Find the output', caption: 'Select View results on a completed task. Open a figure or expand All files to browse the folder.' },
       { title: 'Preview the file', caption: 'Select a figure to preview it. Close the preview to return to the file list.' },
       { title: 'Reuse the exact path', caption: 'Use the copy icon beside the file. Paste its path into Specialist Chat to request a change.' },
     ],
@@ -87,10 +87,10 @@ export const lessons = {
     title: 'Refine a figure safely',
     destination: TASK_STUDIO.path, page: TASK_STUDIO.label,
     steps: [
-      { title: 'Choose the original', caption: 'Open Studio, select your project and choose New figure edit.' },
+      { title: 'Choose the original', caption: 'Open Studio, select your project and choose Open figure.' },
       { title: 'Make an isolated edit', caption: 'Pick the original PDF or image and choose Open in Studio. Project sources remain read-only.' },
       { title: 'Request a change', caption: 'Tell the figure editor what to change and what to keep. Send starts the edit.' },
-      { title: 'Compare the result', caption: 'Check Studio files for the revised figure. Edits live in studio/, separate from the original outputs.' },
+      { title: 'Compare the result', caption: 'The new figure appears automatically. Use the download icon to save it. Your original stays unchanged.' },
     ],
   },
   compare: {
@@ -100,7 +100,7 @@ export const lessons = {
       { title: 'Mark the area', caption: 'Open a Studio edit. Zoom in if needed, then drag across the part of the figure you want to change.' },
       { title: 'Describe the change', caption: 'Check the selected page. Ask for a specific change, say what must stay the same, then choose Send.' },
       { title: 'Compare both versions', caption: 'After the edit, choose Compare and select the revised figure. Check the labels and values against the original.' },
-      { title: 'Return to an earlier version', caption: 'Open Edit history. Restore before this turn rolls back Studio files after confirmation. The original stays unchanged.' },
+      { title: 'Return to an earlier version', caption: 'Choose More options → Edit history. Restore before this turn goes back to the selected point without changing the original.' },
     ],
   },
 } satisfies Record<string, Lesson>;

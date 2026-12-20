@@ -45,6 +45,8 @@ def register_blueprints(app) -> None:
     app.register_blueprint(task_bundle_bp, url_prefix="/api/files/tasks", name="file_tasks")
     app.register_blueprint(task_bundle_bp)
     app.register_blueprint(project_chat_files_bp)
+    # Flask runs app response hooks in reverse order. Localize JSON before
+    # project_flow_bp applies the negotiated wire encoding.
     from backend.services.files.task_summary_language_service import install_task_summary_display
     install_task_summary_display(app)
     from backend.routes.mapcore_live_adapter import install as install_mapcore

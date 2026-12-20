@@ -349,6 +349,27 @@ def test_stalled_reply_and_heartbeat_only_fail_with_specific_diagnostic(cli, mod
     assert json.loads(state_path.read_text())["uncertain"]
 
 
+def test_codex_children_override_account_plugins_without_editing_login(monkeypatch, tmp_path):
+    config = tmp_path / "config.toml"
+    settings = "[features]\nplugins = true\n[skills]\ninclude_instructions = true\n"
+    config.write_text(settings)
+    monkeypatch.setattr(native, "_resolve_codex_command", lambda _: ["synthetic-codex"])
+    monkeypatch.setattr(native.subprocess, "Popen", lambda args, **kw: (args, kw["env"]))
+    args, env = native._spawn({"oauth_auth_file": str(tmp_path / "auth.json")},
+                              str(tmp_path), ("http://127.0.0.1:1/v1", "fixture"))
+    assert args[-1] == "app-server"
+    overrides = {v for k, v in zip(args, args[1:]) if k == "-c"}
+    assert {
+        "features.plugins=false", "features.remote_plugin=false", "features.apps=false",
+        "features.recommended_plugins=false", "features.skill_search=false",
+        "features.skill_catalog_deltas=false", "features.skill_mcp_dependency_install=false",
+        "skills.include_instructions=false", "skills.bundled.enabled=false",
+        "features.hooks=false", "mcp_servers={}", "project_doc_max_bytes=0",
+    } <= overrides
+    assert env["CODEX_HOME"] == str(tmp_path)
+    assert config.read_text() == settings
+
+
 def test_native_stream_timeout_uses_actual_turn_idle_policy(monkeypatch, tmp_path):
     from backend.services.shared.model_request_budget import RequestPolicy
     captured={}

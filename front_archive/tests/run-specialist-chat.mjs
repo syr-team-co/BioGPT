@@ -44,7 +44,8 @@ const result = await build({
     const preview = fs.readFileSync('src/pages/BioLab/components/WorkerChatDrawer.tsx', 'utf8');
     assert.doesNotMatch(preview, /if \(!apiBaseUrl\) return/, 'Same-origin deployments must load local image thumbnails');
     assert.match(preview, /controller.abort\(\)/, 'Closing or switching preview cancels the old request');
-    assert.match(preview, /onError=\{\(\) => setError/, 'A failed img download must not leave a blank card');
+    assert.match(preview, /onError=\{\(\) => \{[\s\S]*?setPreviewUrl\(openUrl\)[\s\S]*?else setError/, 'Try the original once, then show a visible error if it also fails');
+    assert.match(preview, /observer\?\.disconnect\(\)/, 'Dispose the lazy thumbnail observer');
     assert.match(preview, /Retry image preview/, 'A failed preview has a retry entry');
     console.log('Specialist Chat: expanded drawer, readable text, fixed composer, mobile sizing and reply controls passed');
   ` },

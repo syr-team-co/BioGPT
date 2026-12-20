@@ -208,6 +208,9 @@ class MapCoreFiles:
                 if operation == "trash"
                 else relative_path(destination)
             )
+        from .windows_folders import guard_write
+        guard_write(fs.root, source)
+        guard_write(fs.root, destination)
         if operation == 'trash':
             fs.path(destination, internal=True)
         else:

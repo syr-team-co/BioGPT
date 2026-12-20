@@ -1498,10 +1498,15 @@ const WorkerCenter: React.FC<WorkerCenterProps> = ({
     void fetchWorkerSkills(wid);
   }, [fetchWorkerSkills]);
 
-  // ── SocketIO connection for real-time install streaming ─────────────────────
+  // Only management chat needs a streaming connection, not the profile grid.
+  const managementOpen = !!trainWorker;
   useEffect(() => {
+    if (!managementOpen) return;
     const socket = io(SOCKET_IO_BASE_URL, { transports: ['websocket'], reconnectionAttempts: 5 });
     trainSocketRef.current = socket;
+    socket.on('connect', () => {
+      if (trainWorkerIdRef.current) socket.emit('join', { room: `__train_chat_${trainWorkerIdRef.current}__` });
+    });
     socket.on('worker_log', (payload: unknown) => {
       if (!isTrainLogPayload(payload)) return;
       const wid = trainWorkerIdRef.current;
@@ -1588,8 +1593,9 @@ const WorkerCenter: React.FC<WorkerCenterProps> = ({
     return () => {
       socket.disconnect();
       trainSocketRef.current = null;
+      trainWorkerIdRef.current = null;
     };
-  }, [recordProfileUpdate]);
+  }, [recordProfileUpdate, managementOpen]);
 
   // Join/leave worker-specific room when train drawer opens/closes
   useEffect(() => {
@@ -1601,7 +1607,7 @@ const WorkerCenter: React.FC<WorkerCenterProps> = ({
     }
     if (trainWorker) {
       trainWorkerIdRef.current = trainWorker.id;
-      socket.emit('join', { room: `__train_chat_${trainWorker.id}__` });
+      if (socket.connected) socket.emit('join', { room: `__train_chat_${trainWorker.id}__` });
     } else {
       trainWorkerIdRef.current = null;
     }

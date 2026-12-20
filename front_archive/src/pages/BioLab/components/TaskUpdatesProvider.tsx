@@ -13,6 +13,9 @@ export default function TaskUpdatesProvider({ projectPath, apiBaseUrl, children 
     if (!projectPath) return;
     let request: AbortController | null = null;
     let previous = '';
+    let revision = '';
+    let last: Record<string, TaskUpdateInfo> = {};
+    let lastFullAt = 0;
     const refresher = createTaskUpdateRefresher<Record<string, TaskUpdateInfo>>({
       isHidden: () => document.hidden,
       load: async () => {
@@ -20,9 +23,18 @@ export default function TaskUpdatesProvider({ projectPath, apiBaseUrl, children 
       request = controller;
       const timeout = window.setTimeout(() => controller.abort(), 8000);
       try {
-        const response = await fetch(`${apiBaseUrl}${TASK_FILES_API}/updates?${new URLSearchParams({ project_path: projectPath })}`, { signal: controller.signal });
+        const params = new URLSearchParams({ project_path: projectPath, view: 'changes' });
+        if (revision && Date.now() - lastFullAt < 120000) params.set('since', revision);
+        const response = await fetch(`${apiBaseUrl}${TASK_FILES_API}/updates?${params}`, { signal: controller.signal });
         const payload = await response.json();
         if (!response.ok || payload.code !== 200) throw new Error('Unable to refresh task updates');
+        if (payload.data?.unchanged && payload.data.revision === revision) return last;
+        if (payload.data?.updates && payload.data.revision) {
+          revision = payload.data.revision;
+          lastFullAt = Date.now();
+          last = payload.data.updates;
+          return last;
+        }
         return payload.data;
       } finally { window.clearTimeout(timeout); request = null; }
       },
@@ -42,6 +54,7 @@ export default function TaskUpdatesProvider({ projectPath, apiBaseUrl, children 
         setSnapshot(old => ({ project: projectPath, data: taskUpdatesWithProposal(
           old.project === projectPath ? old.data : {}, receipt as TaskProposalReceipt) }));
       }
+      revision = '';
       refresher.invalidate();
     };
     void refresher.refresh();

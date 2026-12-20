@@ -156,6 +156,8 @@ export type FileItem = {
   path: string;
   isFile: boolean;
   collection?: string;
+  read_only?: boolean;
+  windows_link?: boolean;
   // isWorkDir: boolean;
   dirList: FileItem[];
 };

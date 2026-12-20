@@ -3,23 +3,28 @@ import { Button, Input } from 'antd';
 import { SendOutlined, StopOutlined } from '@ant-design/icons';
 
 // Keep keystrokes local: typing must not rerender the project graph or transcript.
-export default function SpecialistChatComposer({ sending, loadingHistory, uploading, attachmentCount, onSend, onStop, children, prefill }: {
+export default function SpecialistChatComposer({ sending, loadingHistory, uploading, attachmentCount, onSend, onStop,
+  children, prefill, initialDraft, rememberDraft }: {
+  initialDraft?: string; rememberDraft?: (value: string) => void;
   sending: boolean; loadingHistory: boolean; uploading: boolean; attachmentCount: number;
   onSend: (text: string) => void; onStop?: () => void | Promise<void>; children: React.ReactNode;
   prefill?: { token: number; text: string };
 }) {
-  const [draft, setDraft] = useState('');
-  useEffect(() => { if (prefill) setDraft(prefill.text); }, [prefill?.token]);
+  const [draft, setDraft] = useState(initialDraft || '');
+  const edit = (text: string) => { setDraft(text); rememberDraft?.(text); };
+  useEffect(() => {
+    if (prefill) setDraft(old => old && !old.includes(prefill.text) ? old + '\n' + prefill.text : (old || prefill.text));
+  }, [prefill?.token]);
   const canSend = !sending && !uploading && (!!draft.trim() || attachmentCount > 0);
   const send = () => {
     if (!canSend) return;
     onSend(draft);
-    setDraft('');
+    edit('');
   };
   return <div data-testid="specialist-chat-composer" style={{ flexShrink: 0, minWidth: 0 }}>
     <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
       <div style={{ flexShrink: 0 }}>{children}</div>
-      <Input.TextArea value={draft} autoSize={{ minRows: 3, maxRows: 6 }} onChange={(e) => setDraft(e.target.value)}
+      <Input.TextArea value={draft} autoSize={{ minRows: 3, maxRows: 6 }} onChange={(e) => edit(e.target.value)}
         style={{ flex: 1, minWidth: 0, resize: 'none', fontSize: 16, lineHeight: 1.65, padding: '10px 12px', borderRadius: 10 }}
         data-bio-help="canvas.compose"
         aria-label="Message Specialist" placeholder="Message Specialist…"

@@ -29,6 +29,8 @@ def container_name(task):
 
 
 def mounts(task):
+    from backend.services.files.windows_folders import guard_runtime
+    guard_runtime(task["data_path"])
     values = {
         str(safe_path(task["data_path"])): {"bind": "/workspace/project_data", "mode": "ro"},
         str(safe_path(task["root"])): {"bind": "/workspace/studio", "mode": "ro"},

@@ -1,7 +1,7 @@
 // Compile task-display/receipt tests in memory; no app/server or user data.
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
-for (const name of ['taskLineage', 'taskInputPaths', 'taskDependencyFocus', 'taskGraphInteraction', 'taskGraphScale', 'executionSessionPolling', 'mapCoreStart', 'taskCardPresentation', 'fileChangeVisibility', 'projectMap', 'taskUpdateView', 'taskLifecycle', 'taskPlanningChat', 'taskProposalRefresh', 'workerChatLoading', 'executionActionReconciliation', 'liveStateMerge', 'taskRevisionView', 'taskContinuation']) {
+for (const name of ['receiptCursor', 'taskResults', 'workspaceView', 'taskLineage', 'taskInputPaths', 'taskDependencyFocus', 'taskGraphInteraction', 'taskGraphScale', 'executionSessionPolling', 'mapCoreStart', 'taskCardPresentation', 'fileChangeVisibility', 'projectMap', 'taskUpdateView', 'taskLifecycle', 'taskPlanningChat', 'taskProposalRefresh', 'workerChatLoading', 'executionActionReconciliation', 'liveStateMerge', 'taskRevisionView', 'taskContinuation']) {
   const result = await build({ entryPoints: [`tests/${name}.test.ts`], bundle: true,
     platform: 'node', format: 'esm', write: false });
   await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`);
@@ -364,6 +364,14 @@ const ui = await build({ stdin: { resolveDir: process.cwd(), loader: 'tsx', cont
   const old = {...failed, tool_calls:[{call_id:'old1',sequence:1,tool:'old_tool',args:{},result:'old_result',status:'completed'}]};
   const rerun = {...pending, status:'running', execution_run_id:'r2', attempt_no:2};
   assert.match(terminal(old, rerun), /Tool loop: running/);
+  assert.match(terminal(old, rerun), /Waiting for the first Tool Call/);
+  const pausedBeforeTools = {...rerun, pause_state:'paused'};
+  assert.match(terminal(pausedBeforeTools, pausedBeforeTools), /Paused before the first Tool Call/);
+  const summaryOnly = {...rerun, status:'completed', tool_call_count:13, tool_calls:[]};
+  assert.match(terminal(summaryOnly, summaryOnly), /13 calls/);
+  assert.match(terminal(summaryOnly, summaryOnly), /recorded but their details have not loaded/);
+  assert.doesNotMatch(terminal(summaryOnly, summaryOnly), /After approval/);
+  assert.match(terminal(failed, failed), /No Tool Calls recorded for this run/);
   assert.doesNotMatch(terminal(old, rerun, [{turnNumber:1,stdout:'old_cell_result',status:'success'}]), /old_tool|old_result|old_cell_result/);
   assert.match(terminal(old, old), /old_tool/, 'Calls render immediately without a tab-selection request');
   assert.match(terminal(old, old), /aria-label="Expand Tool Calls"/);

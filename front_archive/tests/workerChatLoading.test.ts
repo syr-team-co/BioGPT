@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { ChatHistoryRequests, executionSessionWorkerIdentity, specialistChatRunProgressText, specialistChatFailureText } from '../src/pages/BioLab/WorkerChatStateUtils';
+import { ChatHistoryRequests, executionSessionWorkerIdentity, taskWorkerIdentity, specialistChatRunProgressText, specialistChatFailureText } from '../src/pages/BioLab/WorkerChatStateUtils';
 import { normalizeExecutionSessionDetails } from '../src/pages/BioLab/BioLabRuntimeUtils';
 
 const scope = 'roster:member_robin';
@@ -21,6 +21,19 @@ assert.equal(executionSessionWorkerIdentity({ ...worker, rosterEntryId: undefine
 const normalized = normalizeExecutionSessionDetails({ session_id: 'exec_239', worker_id: 239, worker_type: 'R', roster_entry_id: 'member_robin', worker_name: 'Robin' });
 assert.equal(normalized?.roster_entry_id, 'member_robin');
 assert.equal(executionSessionWorkerIdentity(worker, normalized)?.workerName, 'Robin');
+
+// Imported/automated projects can have a valid execution session and no team roster.
+const card = { selected_worker_id: '239', selected_worker_name: 'Robin', worker_type: 'R', execution_session_id: 'exec_239' };
+const direct = taskWorkerIdentity(card);
+assert.equal(direct?.scopeKey, 'worker:239');
+assert.equal(direct?.workerId, 239);
+assert.equal(direct?.workerType, 'R', 'Never send a worker:<id> scope as worker_type');
+assert.equal(direct?.scopeKey, executionSessionWorkerIdentity(direct, oldSession)?.scopeKey);
+assert.equal(taskWorkerIdentity({ ...card, selected_roster_entry_id: 'member_robin' })?.scopeKey, scope);
+assert.equal(taskWorkerIdentity(card, {worker_id:239, roster_entry_id:'other', worker_type:'R'})?.scopeKey,
+  'worker:239', 'A later roster entry must not overwrite the original session identity');
+assert.equal(taskWorkerIdentity({...card, selected_worker_id:242})?.scopeKey, 'worker:242');
+assert.equal(taskWorkerIdentity({worker_type:'R'}, {worker_id:239, roster_entry_id:'member_robin', worker_type:'R'})?.scopeKey, scope);
 
 const requests = new ChatHistoryRequests();
 const key = `project:${scope}`;

@@ -8,6 +8,7 @@ import {
   Tag,
   Tooltip,
   Popconfirm,
+  Popover,
   Drawer,
   Select,
   Spin,
@@ -16,6 +17,8 @@ import {
 } from "antd";
 import {
   DeleteOutlined,
+  LeftOutlined,
+  MoreOutlined,
   LoadingOutlined,
   UpOutlined,
   DownOutlined,
@@ -27,6 +30,8 @@ import WorkerTrainDrawer from "./components/WorkerTrainDrawer";
 import ArtifactPreviewDrawer from "./components/ArtifactPreviewDrawer";
 import ProjectFilesFloatPanel from "./components/ProjectFilesFloatPanel";
 import CanvasStarter from "./components/CanvasStarter";
+import WorkspaceSearch from "./components/WorkspaceSearch";
+import WorkspaceGuide from "./components/WorkspaceGuide";
 import WorkerMemoryDrawer from "./components/WorkerMemoryDrawer";
 import WorkerBindingModal from "./components/WorkerBindingModal";
 import GatewayBindingsDrawer from "./components/GatewayBindingsDrawer";
@@ -71,8 +76,11 @@ import TaskUpdatesProvider from "./components/TaskUpdatesProvider";
 import { taskBundleChanged, taskBundleRequest, controlTaskExecution } from "./components/TaskRunToolbar";
 import { authoritativeActionNodeStatus } from './TaskLifecycleUtils';
 import { canRecycleExecutionAction } from "./TaskLifecycleUtils";
+import WorkspaceChatBar from "./components/WorkspaceChatBar";
+import { workspaceRoster, chatDraftKey } from "./WorkspaceRoster";
 import WorkerRoster from "./components/WorkerRoster";
 import { readWorkerTeamResponse } from "./workerTeamResponse";
+import { taskWorkerIdentity } from "./WorkerChatStateUtils";
 import {
   getRoleAvatar,
   renderBindingSourceTag,
@@ -96,6 +104,8 @@ import {
   readProjectWorkspaceFolder,
   writeProjectWorkspaceFolder,
 } from "../../utils/projectWorkspaceStorage";
+import { useNavigate } from "react-router";
+import { TASK_STUDIO } from "../../routers/pageNavigation";
 
 const API_BASE_URL = (process.env.REACT_APP_API_BASE_URL || "").replace(
   /\/$/,
@@ -105,7 +115,14 @@ const SOCKET_IO_BASE_URL =
   API_BASE_URL || (typeof window !== "undefined" ? window.location.origin : "");
 // Use WebSocket as the primary realtime channel to avoid SSE reconnect storms.
 const ENABLE_SSE_FALLBACK = false;
-const BioLabPage: React.FC = () => {
+const BioLabPage: React.FC<{
+  authority?: string;
+  projectName?: string;
+  onOverview?: () => void;
+  resources?: React.ReactNode;
+  onSettingsOpen?: (open: boolean) => void;
+}> = ({ authority, projectName, onOverview, resources, onSettingsOpen }) => {
+  const navigate = useNavigate();
   // [Step 1] Current working directory (no local cache; user must select manually)
   const [currentFolder, setCurrentFolder] = useState<string>(() => {
     if (typeof window === "undefined") return "";
@@ -585,6 +602,7 @@ const BioLabPage: React.FC = () => {
       return {
         scopeKey,
         workerType,
+        executionSessionId: workerLike.executionSessionId,
         rosterEntryId: rosterEntryId || undefined,
         workerId,
         workerName:
@@ -1037,6 +1055,9 @@ const BioLabPage: React.FC = () => {
   const {
     workerChatVisible,
     workerChatDraft,
+    workerDraftScope,
+    sendWorkspaceMessage,
+    hasDraftAttachments,
     workerChatWorker,
     workerChatAttachments,
     workerChatAttachmentUploading,
@@ -1071,7 +1092,21 @@ const BioLabPage: React.FC = () => {
     onSelectWorkerScope: (scopeKey) => setSelectedWorker(scopeKey),
   });
 
+  const chatDrafts = React.useMemo(() => new Map<string, string>(), [currentFolder]);
+  const [chatSelection, setChatSelection] = useState<{ folder: string; key: string }>();
+  const chatWorkers = React.useMemo(() => workspaceRoster(currentPlan, getWorkerDisplayName)
+    .filter(worker => Number(worker.worker_id) > 0)
+    .map(worker => toWorkerScopeRef(worker))
+    .filter((worker): worker is WorkerScopeRef => Boolean(worker)), [currentPlan, getWorkerDisplayName, toWorkerScopeRef]);
+  useEffect(() => {
+    if (workerChatVisible && workerChatWorker?.scopeKey) {
+      setChatSelection({ folder: currentFolder, key: workerChatWorker.scopeKey });
+    }
+  }, [workerChatVisible, workerChatWorker?.scopeKey, currentFolder]);
+
   function resetWorkerExecutionUiState() {
+    chatDrafts.clear();
+    setChatSelection(undefined);
     setWorkerLogs({});
     setWorkerCells({});
     resetExecutionSessionState();
@@ -1505,6 +1540,7 @@ const BioLabPage: React.FC = () => {
     refreshPlanAndHybrid,
     schedulePlanRuntimeRefresh,
   } = usePlanSync({
+    currentFolder,
     apiBaseUrl: API_BASE_URL,
     setCurrentPlan,
     setCurrentRunId,
@@ -3264,18 +3300,17 @@ const BioLabPage: React.FC = () => {
     [currentFolder, currentPlan?.authority],
   );
 
+  const taskWorkerRef = React.useCallback(
+    (node: StrategyNode) => taskWorkerIdentity(node, getNodeAssignedWorkerProfile(node))
+      || toWorkerScopeRef({ worker_type: node.worker_type }),
+    [getNodeAssignedWorkerProfile, toWorkerScopeRef],
+  );
+
   // ─── Task card click: switch bottom console to the task content ───────────
   const handleNodeClick = React.useCallback(
     async (node: StrategyNode) => {
       if (!currentFolder) return;
-      const assignedWorker = getNodeAssignedWorkerProfile(node);
-      const workerRef = toWorkerScopeRef({
-        worker_type: node.worker_type,
-        roster_entry_id:
-          node.selected_roster_entry_id || assignedWorker?.roster_entry_id,
-        worker_id: node.selected_worker_id || assignedWorker?.worker_id,
-        worker_name: node.selected_worker_name || assignedWorker?.worker_name,
-      });
+      const workerRef = taskWorkerRef(node);
       const scopeKey =
         workerRef?.scopeKey ||
         buildWorkerScopeKey({ workerType: node.worker_type });
@@ -3306,10 +3341,10 @@ const BioLabPage: React.FC = () => {
     [
       currentFolder,
       hybridNodeStates,
-      getNodeAssignedWorkerProfile,
-      toWorkerScopeRef,
+      taskWorkerRef,
       buildWorkerScopeKey,
       fetchWorkerExecutionSessionDetails,
+      loadCompletedNodeData,
     ],
   );
 
@@ -3357,17 +3392,12 @@ const BioLabPage: React.FC = () => {
     ) as any,
     [currentPlan?.nodes, selectedNodeId],
   );
-  const selectedNodeWorkerScopeKey = String(
-    selectedExecutionActionNode?.selected_roster_entry_id || '',
-  ).trim()
-    ? `roster:${String(selectedExecutionActionNode.selected_roster_entry_id).trim()}`
-    : Number(selectedExecutionActionNode?.selected_worker_id || 0) > 0
-      ? `worker:${Number(selectedExecutionActionNode.selected_worker_id)}`
-      : '';
-  const consoleWorkerType = selectedNodeWorkerScopeKey || selectedWorker || fallbackWorkerType;
+  const consoleWorkerType = selectedWorker || fallbackWorkerType;
   const consoleWorkerRef = React.useMemo(
-    () => (consoleWorkerType ? toWorkerScopeRef(consoleWorkerType) : null),
-    [consoleWorkerType, toWorkerScopeRef],
+    () => selectedExecutionActionNode
+      ? taskWorkerRef(selectedExecutionActionNode)
+      : toWorkerScopeRef(consoleWorkerType),
+    [selectedExecutionActionNode, taskWorkerRef, consoleWorkerType, toWorkerScopeRef],
   );
   const consoleWorkerScopeKey =
     consoleWorkerRef?.scopeKey || consoleWorkerType || "";
@@ -3384,12 +3414,9 @@ const BioLabPage: React.FC = () => {
   const consoleCells = selectedNodeId
     ? (selectedNodeCells.length > 0 ? selectedNodeCells : workerScopeCells)
     : workerScopeCells;
-  const consoleTitle = consoleWorkerType
-    ? getWorkerDisplayNameByScopeKey(
-        consoleWorkerScopeKey || consoleWorkerType,
-        consoleWorkerRef?.workerType,
-      )
-    : "";
+  const consoleTitle = consoleWorkerRef?.workerName || (consoleWorkerScopeKey
+    ? getWorkerDisplayNameByScopeKey(consoleWorkerScopeKey, consoleWorkerRef?.workerType)
+    : "");
   const projectedNodeAction = React.useMemo(
     () => normalizeExecutionSessionAction(selectedExecutionActionNode),
     [selectedExecutionActionNode],
@@ -3711,24 +3738,19 @@ const BioLabPage: React.FC = () => {
         </div>
       )}
       {/* ── Toolbar ── */}
-      <div className="biolab-toolbar">
+      <div className="biolab-toolbar" style={isInitializing ? { position: 'relative', zIndex: 1001 } : undefined}>
+        {onOverview && <Button data-bio-help="workspace.back" type="text" size="small"
+          icon={<LeftOutlined />} onClick={onOverview}>Projects</Button>}
+        <strong className="toolbar-current-project" title={projectName}>{projectName}</strong>
         <div className="toolbar-spacer" />
-
-        <div className="toolbar-run-group">
-          {/* Execution mode */}
-          <Select
-            size="small"
-            value={executionMode}
-            onChange={setExecutionMode}
-            className="toolbar-execution-mode"
-            options={[
-              { value: "auto", label: "Auto Run" },
-              { value: "manual", label: "Manual" },
-            ]}
-            disabled={!currentFolder}
-          />
-
-          {/* Run state badge */}
+        {currentFolder && !isInitializing && <WorkspaceSearch key={currentFolder} project={currentFolder}
+          base={API_BASE_URL} plan={currentPlan} onChat={worker => { void handleOpenWorkerChat(worker); }}
+          onPreview={path => { void handleOpenArtifactPreview({id: 0, run_id: 0, node_id: '',
+            path: currentFolder.replace(/\/+$/, '') + '/' + path}); }} />}
+        {currentFolder && !isInitializing && <WorkspaceGuide key={'guide:' + currentFolder} project={currentFolder}
+          plan={currentPlan} showTeam={() => { setBottomTab('workers'); setBottomCollapsed(false); }} />}
+        <div className="toolbar-run-group" hidden={isInitializing} style={isInitializing ? { display: 'none' } : undefined}>
+          {executionMode === 'auto' && <Tag color="gold">Auto Run</Tag>}
           {currentRunState && (
             <div className={`toolbar-status-badge ${runStateBadgeClass}`}>
               {currentRunState}
@@ -3772,26 +3794,31 @@ const BioLabPage: React.FC = () => {
               </Button>
             )}
 
-          {/* Reset project state */}
-          <Tooltip title="Reset project state">
-            <Popconfirm
-              title="Reset project state?"
-              description="This deletes Research Workspace chat memory, vector memory, goals, plan/team state, run history, Runtime records, and the protected compatibility control directory. Project data files are kept."
-              onConfirm={handleClearMemory}
-              okText="Confirm"
-              cancelText="Cancel"
-              disabled={!currentFolder}
-            >
-              <Button
-                className="toolbar-danger-icon"
-                type="text"
-                danger
-                size="small"
-                icon={<DeleteOutlined />}
+          <Popover trigger="click" placement="bottomRight" onOpenChange={onSettingsOpen} content={
+            <div className="workspace-project-settings">
+              <strong>Project settings</strong>
+              <label>Execution mode
+                <Select size="small" aria-label="Execution mode" value={executionMode}
+                  onChange={setExecutionMode} disabled={!currentFolder}
+                  options={[{ value: "manual", label: "Manual" }, { value: "auto", label: "Auto Run" }]} />
+              </label>
+              {resources && <div>Available resources {resources}</div>}
+              <Popconfirm
+                title="Reset project state?"
+                description="This deletes Research Workspace chat memory, vector memory, goals, plan/team state, run history, Runtime records, and the protected compatibility control directory. Project data files are kept."
+                onConfirm={handleClearMemory}
+                okText="Reset project" okButtonProps={{ danger: true }}
+                cancelText="Cancel"
                 disabled={!currentFolder}
-              />
-            </Popconfirm>
-          </Tooltip>
+              >
+                <Button type="text" danger size="small" icon={<DeleteOutlined />} disabled={!currentFolder}>
+                  Reset project state
+                </Button>
+              </Popconfirm>
+            </div>
+          }>
+            <Button type="text" icon={<MoreOutlined />} aria-label="Project settings" />
+          </Popover>
         </div>
       </div>
 
@@ -3802,8 +3829,8 @@ const BioLabPage: React.FC = () => {
         <PlanGraph
           plan={currentPlan}
           emptyCanvas={!isInitializing && currentFolder ? <CanvasStarter key={currentFolder}
-            hasTeam={Boolean(currentPlan?.team_roster?.length)}
-            teamVisible={!bottomCollapsed && bottomTab === "workers"}
+            team={chatWorkers}
+            draft={(worker, text) => { void handleOpenWorkerChat(worker, text); }}
             showTeam={() => { setBottomTab("workers"); setBottomCollapsed(false); }}
             chooseSpecialist={handleOpenWorkerCenterPicker}
           /> : null}
@@ -3855,10 +3882,29 @@ const BioLabPage: React.FC = () => {
       </div>
 
       <ProjectFilesFloatPanel
+        mapCore={(currentPlan?.authority || authority) === 'mapcore'}
         apiBaseUrl={API_BASE_URL}
         projectPath={currentFolder}
         onOpenArtifactPreview={handleOpenArtifactPreview}
       />
+
+      {currentFolder && !isInitializing && (chatWorkers.length > 0 || Boolean(currentPlan?.nodes?.length)) && <WorkspaceChatBar
+        key={currentFolder}
+        project={currentFolder}
+        workers={chatWorkers}
+        selected={chatSelection?.folder === currentFolder ? chatSelection.key : ''}
+        onSelect={key => setChatSelection({ folder: currentFolder, key })}
+        onOpen={worker => { void handleOpenWorkerChat(worker); }}
+        onAdd={handleOpenWorkerCenterPicker}
+        onFocusWorker={worker => { void loadWorkerChatSession(worker); }}
+        sessions={workerChatSessions}
+        drafts={chatDrafts}
+        drawerOpen={workerChatVisible}
+        hasAttachments={hasDraftAttachments}
+        onSend={(worker, text) => {
+          if (sendWorkspaceMessage(worker, text)) chatDrafts.delete(chatDraftKey(currentFolder, worker.scopeKey));
+        }}
+      />}
 
       {/* ── Bottom Panel ── */}
       <div
@@ -4000,7 +4046,7 @@ const BioLabPage: React.FC = () => {
                   onRefreshSession={
                     consoleWorkerRef
                       ? () => {
-                          refreshWorkerExecutionSession(consoleWorkerRef);
+                          refreshWorkerExecutionSession(consoleWorkerRef, { actionId: selectedActionId });
                         }
                       : undefined
                   }
@@ -4247,6 +4293,8 @@ const BioLabPage: React.FC = () => {
         )}
         session={workerChatSession}
         draftPrefill={workerChatDraft}
+        draftScope={workerDraftScope}
+        drafts={chatDrafts}
         attachments={workerChatAttachments}
         attachmentUploading={workerChatAttachmentUploading}
         onUploadAttachment={handleUploadWorkerChatAttachment}
@@ -4284,6 +4332,21 @@ const BioLabPage: React.FC = () => {
       {/* ── Artifact Preview Drawer ── */}
       <ArtifactPreviewDrawer
         visible={artifactPreviewVisible}
+        figureActions={{
+          project: currentFolder, base: API_BASE_URL,
+          onEdit: (project, path) => {
+            handleCloseArtifactPreview();
+            navigate(TASK_STUDIO.path, { state: { figure: { project, path } } });
+          },
+          onSource: path => { void handleOpenArtifactPreview({ id: 0, run_id: 0, node_id: "", path }); },
+          onAsk: (path, actionId) => {
+            const card = currentPlan?.nodes.find(n => n.id === actionId);
+            const worker = card ? taskWorkerRef(card) : toWorkerScopeRef(selectedWorker);
+            if (!worker) { message.info('Select a project Specialist first.'); return; }
+            handleCloseArtifactPreview();
+            void handleOpenWorkerChat(worker, "Figure: /workspace/project_data/" + path + "\n");
+          },
+        }}
         artifact={artifactPreviewItem}
         resolvedPath={artifactPreviewResolvedPath}
         previewData={artifactPreviewData}

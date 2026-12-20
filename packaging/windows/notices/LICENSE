@@ -1,0 +1,61 @@
+syrBioGPT Non-Commercial Research License, Version 1.0
+
+Copyright (c) 2026 the syrBioGPT copyright holders.
+All rights reserved except as expressly granted below.
+
+1. Scope
+
+This license applies to the original syrBioGPT source code and documentation
+distributed with this file (the "Software"). Third-party components and material
+with separate license notices remain governed by their own licenses. This
+license does not replace, restrict, or remove those third-party permissions.
+
+2. Non-commercial research permission
+
+You may download, install, run, study, reproduce, and modify the Software solely
+for non-commercial research, without a license fee. You must retain this license
+and applicable copyright and attribution notices in your copies. Modified copies
+must identify that they have been modified and must not claim endorsement by the
+original authors.
+
+"Non-commercial research" means research not primarily intended for commercial
+advantage or monetary compensation. Ordinary academic funding alone does not
+make otherwise non-commercial research commercial. Product development,
+commercial research and development, paid consulting, fee-based analysis, and
+operation of a commercial hosted service are not covered by this permission,
+whether or not the Software is distributed to customers.
+
+3. Commercial permission
+
+Commercial use requires a separate written agreement from the applicable
+copyright holders before such use begins. No commercial permission is implied
+by the public availability of the repository, attribution, payment for hosting,
+or use of a modified version. Contact the repository maintainers to request
+commercial authorization. If your intended use is unclear, obtain written
+clarification before proceeding.
+
+4. Redistribution and platform permissions
+
+The research permission above does not grant a general right to redistribute
+the Software or modified versions. Obtain separate written permission for
+redistribution not otherwise authorized. Nothing in this license limits rights
+independently granted under GitHub's applicable terms to view and fork a public
+repository, third-party licenses, or applicable law. A fork does not acquire
+additional commercial-use rights.
+
+5. Other rights
+
+No trademark, branding, endorsement, or patent license is granted. No rights
+are claimed under this license over your input data or research outputs merely
+because you used the Software. This is a source-available research license,
+not an OSI-approved open-source license. Rights not expressly granted are
+reserved. Permissions under this license end if you fail to comply with it.
+
+6. Disclaimer
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND
+NONINFRINGEMENT. TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, THE AUTHORS
+AND COPYRIGHT HOLDERS ARE NOT LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY
+ARISING FROM THE SOFTWARE OR ITS USE. Scientific and clinical conclusions require
+independent verification; delivery checks are not scientific validation.

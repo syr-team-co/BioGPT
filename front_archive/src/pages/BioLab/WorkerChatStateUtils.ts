@@ -1,4 +1,4 @@
-import type { WorkerScopeRef } from './BioLabTypes';
+import type { StrategyNode, WorkerProfile, WorkerScopeRef } from './BioLabTypes';
 
 // Pending-only lifecycle text. It is not a saved assistant reply, tool result,
 // or evidence that a card exists; terminal messages use actual response content.
@@ -27,6 +27,28 @@ export function executionSessionWorkerIdentity(worker: any, session: any = {}): 
   return {
     scopeKey, workerType, workerId, rosterEntryId: rosterEntryId || undefined,
     workerName: String(session.worker_name || worker?.worker_name || worker?.workerName || '').trim() || undefined,
+  };
+}
+
+// Click, polling and the Tool Calls panel must use the same structured identity.
+// A saved session is authoritative even when the project has no roster, or the
+// worker has since been added to the roster under a different membership.
+export function taskWorkerIdentity(
+  card: Pick<StrategyNode, 'worker_type' | 'selected_worker_id' | 'selected_worker_name' | 'selected_roster_entry_id' | 'execution_session_id'>,
+  assigned?: Pick<WorkerProfile, 'worker_id' | 'worker_name' | 'worker_type' | 'roster_entry_id'> | null,
+): WorkerScopeRef | null {
+  const sessionId = card.execution_session_id?.trim();
+  const fallback = sessionId ? null : assigned;
+  const identity = executionSessionWorkerIdentity({
+    workerType: card.worker_type || assigned?.worker_type,
+    workerId: card.selected_worker_id || fallback?.worker_id,
+    workerName: card.selected_worker_name || assigned?.worker_name,
+    rosterEntryId: card.selected_roster_entry_id || fallback?.roster_entry_id,
+  });
+  if (!sessionId) return identity;
+  return {
+    ...(identity || { scopeKey: `session:${sessionId}`, workerType: card.worker_type }),
+    executionSessionId: sessionId,
   };
 }
 

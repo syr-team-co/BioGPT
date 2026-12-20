@@ -100,6 +100,9 @@ __pycache__/
 
 # Local projects, dependencies and evaluation material are not release source.
 /.tmp/
+/release/windows/
+/release/macos/
+/packaging/macos/node_modules/
 /node_modules/
 /Bladder_scRNA/
 /performance_TEST/*

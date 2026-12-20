@@ -4757,6 +4757,8 @@ def _execute_worker_tool(
     if tool_name == "view_image":
         from backend.services.files.image_view_service import view_project_image
         try:
+            if set(tool_args) - {"path", "crop", "also"}:
+                raise ValueError("Only path, crop and also are available for image inspection")
             receipt, visual = view_project_image(current_folder, **tool_args)
             # Consumed before progress/cache/log serialization, never persisted.
             return {**receipt, "_visual_message": visual}

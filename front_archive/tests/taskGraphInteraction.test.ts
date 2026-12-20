@@ -36,11 +36,12 @@ rememberTaskPositions(positions, [{ type: 'dimensions', id: 'a', dimensions: { w
 assert.deepEqual(positions.a, { x: 110, y: 140 }, 'Measurement and automatic layout do not overwrite manual movement');
 assert.deepEqual(previous[0].position, { x: 10, y: 20 }, 'Never mutate previous React Flow state');
 const graph = readFileSync('src/pages/BioLab/components/PlanGraph.tsx', 'utf8');
-assert.match(graph, /className="task-card-content"/);
+assert.doesNotMatch(graph, /<TaskPhaseContent compact/, 'Summary and file lists stay off the canvas');
+assert.match(graph, /className="task-open-results"/, 'Completed cards open their results directly');
 assert.doesNotMatch(graph, /cardAction && <div className="nodrag/,
   'Task text is draggable; only actual controls should opt out');
-assert.match(graph, /className="nodrag nopan" type="link" size="small" onClick=\{openDetails\}/);
-assert.match(graph, /open=\{detailsOpen && !dragging\}/, 'Hover details must not obscure a drag');
+assert.match(graph, /className="task-card-actions nodrag nopan"/, 'Controls must not start drags or canvas pans');
+assert.match(graph, /open=\{detailsOpen && !dragging && !ctx.pinnedDetailsNodeId\}/, 'Hover details must not obscure a drag');
 assert.match(graph, /trigger=\{\['hover'\]\}/, 'Hover restores task details without changing click navigation');
 assert.match(graph, /mouseEnterDelay=\{0\.35\}/, 'Brief pointer crossings do not obscure the map');
 assert.match(graph, /aria-label="Close task details"/, 'Explicit details can be closed');
@@ -48,14 +49,18 @@ assert.match(graph, /const detailsPinned = ctx.pinnedDetailsNodeId === node.id/,
   'Pinning is scoped to a task ID, not the live node object replaced by polling');
 assert.match(graph, /!detailsPinned && !ctx.pinnedDetailsNodeId\) setDetailsOpen\(open\)/,
   'Mouse leave must not close a pinned view or open competing hover details');
-assert.match(graph, /onPointerDownCapture=\{openDetails\} onFocusCapture=\{openDetails\}/,
-  'Using file previews, folder controls and keyboard focus pins the details');
-assert.match(graph, /Kept open until closed/, 'Pinned behavior is visible to the user');
+assert.match(graph, /detailsPinned && ctx.drawerHost.current && <Drawer/,
+  'Pinned task details stay in the workspace outside the zoomed graph');
+assert.match(graph, /rootClassName="task-center-drawer" getContainer=\{ctx.drawerHost.current\}/);
+assert.match(graph, /<CanvasTaskDetails node=\{node\}[^\n]*pinned=\{false\}/,
+  'Hover stays a read-only summary without requests or action commands');
 assert.match(graph, /setDetailsOpen\(false\); \}, \[ctx.projectPath\]\)/,
   'Switching projects still dismisses the previous project details');
 assert.doesNotMatch(graph, /window.addEventListener\('keydown', close\)/,
   'Escape in a nested file/image preview must not dismiss the background details');
-assert.match(graph, /graphDensity === 'mini' \|\| !isExecutionAction/, 'Mini and legacy cards keep an explicit detail control');
+assert.match(graph, /label: 'Plan and inputs', onClick:/, 'All card sizes retain an explicit plan action');
+assert.match(graph, /!isExecutionAction \|\| isReadOnlyPlanningNode\) && <Button data-bio-help="canvas.details"/,
+  'Legacy and read-only cards keep an explicit details button');
 assert.match(graph, /type: "smoothstep"/, 'Default map links are ordinary lines');
 assert.doesNotMatch(graph, /readTaskLinkFocus|saveTaskLinkFocus/, 'A new visit must not automatically restore arrows');
 assert.match(graph, /onPaneClick=\{\(\) => setRelationNodeId\(null\)\}/, 'Blank canvas clears navigation');

@@ -51,6 +51,8 @@ TOOL_SPEC = {"type": "function", "function": {
     ),
     "parameters": {"type": "object", "properties": {
         "path": {"type": "string", "minLength": 1},
+        "also": {"type": "array", "items": {"type": "string", "minLength": 1}, "maxItems": 2,
+                 "description": "Compare up to two additional images in the same model turn. Crop applies only to path."},
         "crop": {"type": "array", "items": {"type": "integer", "minimum": 0},
                  "minItems": 4, "maxItems": 4,
                  "description": "Optional [left, top, right, bottom] box in original image pixels."},
@@ -82,7 +84,7 @@ def _image_path(project_path: str, value: str, allowed_read_roots=()) -> tuple[P
     target = root
     for part in parts:
         target = target / part
-        if target.is_symlink():
+        if target.is_symlink() or getattr(target, 'is_junction', lambda: False)():
             raise ValueError("Image paths cannot follow symbolic links")
     resolved = target.resolve()
     if not resolved.is_relative_to(root) or not resolved.is_file():
@@ -90,7 +92,21 @@ def _image_path(project_path: str, value: str, allowed_read_roots=()) -> tuple[P
     return resolved, resolved.relative_to(root).as_posix()
 
 
-def view_project_image(project_path: str, path: str, crop=None, *, allowed_read_roots=()) -> tuple[dict, dict]:
+def view_project_image(project_path: str, path: str, crop=None, *, also=None, allowed_read_roots=()) -> tuple[dict, dict]:
+    if also is not None and (not isinstance(also, list) or len(also) > MAX_RECENT_IMAGES - 1 or
+                             any(not isinstance(v, str) or not v.strip() for v in also)):
+        raise ValueError("Choose at most two additional image paths")
+    receipt, visual = _prepare_image(project_path, path, crop, allowed_read_roots=allowed_read_roots)
+    for other in dict.fromkeys(also or []):
+        if other == path:
+            continue
+        extra, pixels = _prepare_image(project_path, other, allowed_read_roots=allowed_read_roots)
+        receipt.setdefault("additional_images", []).append(extra)
+        visual["content"].extend(pixels["content"])
+    return receipt, visual
+
+
+def _prepare_image(project_path: str, path: str, crop=None, *, allowed_read_roots=()) -> tuple[dict, dict]:
     """Return JSON-safe receipt metadata and a separate transient visual message."""
     from PIL import Image, ImageOps, UnidentifiedImageError
 
@@ -152,7 +168,7 @@ def view_project_image(project_path: str, path: str, crop=None, *, allowed_read_
     return receipt, visual
 
 
-def _bounded_read(root: Path, relative: str, target: Path) -> bytes:
+def _bounded_read(root: Path, relative: str, target: Path, *, limit=MAX_FILE_BYTES) -> bytes:
     # On the Linux backend, anchor each component to an open directory handle.
     # A concurrent symlink replacement cannot escape the checked project root.
     if os.open in os.supports_dir_fd and hasattr(os, 'O_NOFOLLOW'):
@@ -165,14 +181,18 @@ def _bounded_read(root: Path, relative: str, target: Path) -> bytes:
                 directory = child
             descriptor = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
             with os.fdopen(descriptor, 'rb') as stream:
-                if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-                    raise ValueError('Choose an ordinary image file')
-                return stream.read(MAX_FILE_BYTES + 1)
+                metadata = os.fstat(stream.fileno())
+                if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
+                    raise ValueError('Choose an ordinary, non-linked project file')
+                return stream.read(limit + 1)
         finally:
             os.close(directory)
     # Windows-native development fallback; the normal backend uses Linux above.
     with target.open('rb') as stream:
-        return stream.read(MAX_FILE_BYTES + 1)
+        metadata = os.fstat(stream.fileno())
+        if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
+            raise ValueError('Choose an ordinary, non-linked project file')
+        return stream.read(limit + 1)
 
 
 def has_image_inputs(messages: list[dict]) -> bool:
@@ -200,7 +220,12 @@ def append_visual_message(messages: list[dict], visual: dict) -> None:
 
     views = [m for m in messages if tool_of(m)
              and any(p.get("type") == "image_url" for p in m["content"])]
-    for previous in views[:-MAX_RECENT_IMAGES]:
+    remaining = MAX_RECENT_IMAGES
+    for previous in reversed(views):
+        # Keep a comparison together; never silently drop only half a pair.
+        remaining -= sum(p.get("type") == "image_url" for p in previous["content"])
+        if remaining >= 0:
+            continue
         tool = tool_of(previous)
         previous["content"] = [p for p in previous["content"] if p.get("type") != "image_url"] + [
             {"type": "text", "text": f"[Earlier preview omitted to bound context; call {tool} again if needed.]"}]

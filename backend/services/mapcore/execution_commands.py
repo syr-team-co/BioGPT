@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import re
 import uuid
 from copy import deepcopy
 from dataclasses import replace
@@ -21,6 +22,7 @@ from .events import Actor
 from .file_leases import assert_files_idle, contract_paths
 from .planning_dependencies import relative_path, resolve_inputs
 from .query import public_data
+from .read_models import available_input_revisions
 from .store import (
     HiResTransaction,
     MapCoreConflict,
@@ -191,26 +193,17 @@ class ExecutionCommands:
             raise ExecutionStartError("Cannot start: resolve unavailable or ambiguous task input before confirmation:\n"
                                       + "\n".join(blocked))
         pinned = []
+        revisions = available_input_revisions(conn, self.project_id, refs, confirming=True)
         for ref in refs:
             if not ref.get("artifact_id"):
                 raise ExecutionStartError("Task input folder has no verified artifacts; inspect its contents first: "
                                           + str(ref.get("path") or ""))
-            artifact = self.store._entity(
-                conn, self.project_id, "artifact", ref.get("artifact_id") or ""
-            )
-            if (
-                not artifact
-                or artifact["deleted"]
-                or artifact["payload"].get("availability") != "available"
-                or artifact["payload"].get("archived")
-                or artifact["payload"].get("staged")
-                or (artifact["payload"].get("verified_stamp") or {}).get("directory")
-            ):
+            if ref["artifact_id"] not in revisions:
                 raise ExecutionStartError(
                     "Task inputs require verified artifact identities; this input has no published result yet: "
                     + str(ref.get("declared_input") or ref.get("path") or "")
                 )
-            pinned.append({**ref, "artifact_revision": artifact["revision"]})
+            pinned.append({**ref, "artifact_revision": revisions[ref["artifact_id"]]})
         edition = state["delivery_version"]
         rows = conn.execute(
             select(db.entities.c.payload).where(
@@ -591,14 +584,10 @@ class ExecutionCommands:
         # File Service must fence physical moves while a run holds these inputs.
         # This map check catches committed changes before the next Tool Call;
         # it is not a filesystem lock or a scan of external mutations.
-        for ref in contract["payload"]["input_refs"]:
-            current = self.store._entity(conn, self.project_id, "artifact", ref["artifact_id"])
-            if (
-                not current
-                or current["deleted"]
-                or current["revision"] != ref["artifact_revision"]
-                or current["payload"].get("availability") != "available"
-            ):
+        refs = contract["payload"]["input_refs"]
+        revisions = available_input_revisions(conn, self.project_id, refs)
+        for ref in refs:
+            if ref["artifact_id"] not in revisions or revisions[ref["artifact_id"]] != ref["artifact_revision"]:
                 raise MapCoreConflict(
                     "Confirmed input location or evidence changed; replan instead of silently rebinding"
                 )
@@ -875,6 +864,9 @@ class ExecutionCommands:
                     "result_truncated": len(str(call.get("result") or "")) > 32000,
                     "completed_at": now(),
                 }
+                image = call.get("runtime_image_id")
+                if isinstance(image, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", image):
+                    payload["runtime_image_id"] = image
                 if (
                     phase == "completed"
                     and call.get("exit_code") == 0

@@ -22,13 +22,13 @@
   background-color: #ffffff;
 
   > .header {
-    min-height: 64px;
+    min-height: 56px;
     display: flex;
     justify-content: space-between;
     align-items: center;
     flex: 0 0 auto;
     border-bottom: 1px solid rgba(56, 189, 248, 0.15);
-    gap: 16px;
+    gap: 8px;
 
     .product-brand {
       flex: 0 0 auto;
@@ -73,21 +73,6 @@
       }
     }
 
-    .tour-access { position: relative; flex-shrink: 0; }
-    .tour-trigger {
-      display: flex;
-      align-items: center;
-      gap: 7px;
-      padding: 9px 13px;
-      border-radius: 10px;
-      font: 600 14px system-ui, sans-serif;
-      background: #f1f6ff;
-      color: #2152b4;
-      border: 1px solid #d7e6ff;
-      cursor: pointer;
-      .anticon { font-size: 17px; }
-      &:hover, &:focus-visible { background: #e2edff; border-color: #92b4ee; }
-    }
   }
 
   > .content {
@@ -104,7 +89,6 @@
       .product-brand { min-width: 0; margin-right: auto; }
       .product-brand-subtitle { font-size: 7px; }
       .product-brand-title { font-size: 19px; }
-      .tour-trigger { padding: 8px; font-size: 12px; }
       .ant-menu { order: 1; flex-basis: 100% !important; }
       .ant-menu-item { padding-inline: 9px; }
     }

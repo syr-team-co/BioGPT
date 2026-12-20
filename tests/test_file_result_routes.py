@@ -44,6 +44,77 @@ def app_env(tmp_path, monkeypatch):
         db.drop_all()
 
 
+def test_versioned_thumbnail_cache_and_figure_scope(app_env, monkeypatch):
+    from PIL import Image
+    from backend.services.files import file_result_service as service
+
+    app, root = app_env
+    folder = root / "demo" / "outputs"
+    folder.mkdir(parents=True)
+    photo = folder / "plot.png"
+    (folder / "redraw.R").write_text('ggsave("plot.png", width=6)')
+    (folder / "points.csv").write_text("x,y")
+    (folder / ".private.R").write_text("not visible")
+    (folder / "alias.R").symlink_to(folder / "redraw.R")
+    client = app.test_client()
+    monkeypatch.setattr(service, "ensure_artifact_for_path", lambda *_a, **_k: None)
+    monkeypatch.setattr(service, "public_artifact_payload", lambda _p: None)
+    urls = []
+    for color in ("red", "blue"):
+        Image.new("RGB", (1280, 800), color).save(photo)
+        original = photo.read_bytes()
+        data = client.get("/api/files/preview", query_string={"path": str(photo)}).get_json()["data"]
+        url = data["thumbnailUrl"]
+        urls.append(url)
+        thumb = client.get(url)
+        assert thumb.status_code == 200
+        assert Image.open(io.BytesIO(thumb.data)).size == (640, 400)
+        assert client.get(url, headers={"If-None-Match": thumb.headers["ETag"]}).status_code == 304
+        assert client.get(data["downloadUrl"]).data == original
+    assert urls[0] != urls[1]
+
+    def index(path):
+        return client.get("/api/files/figure-index", query_string={"project_path": str(root / "demo"), "path": path})
+
+    data = index("outputs/plot.png").get_json()["data"]
+    assert not data["publication"]
+    assert len(data["scripts"]) == 1 and data["scripts"][0]["figure_lines"] == [1]
+    assert data["scripts"][0]["association"] == "same_directory"
+    assert data["data"][0]["path"] == "outputs/points.csv"
+    assert index("../demo/outputs/plot.png").status_code == 404
+    assert index("outputs/.private.R").status_code == 404
+
+
+def test_workspace_search_scopes_paths_and_is_read_only(app_env):
+    app, root = app_env
+    project = root / "demo"
+    (project / "raw").mkdir(parents=True, exist_ok=True)
+    (project / "raw" / "Cells_α.csv").write_text("input")
+    (project / "raw" / "cells_plot.png").write_text("plot")
+    (project / ".private").mkdir()
+    (project / ".private" / "cells.png").write_text("hidden")
+    (project / "alias").symlink_to(project / ".private", target_is_directory=True)
+    (project / "cells.png").symlink_to(project / ".private" / "cells.png")
+    (root / "other").mkdir()
+    (root / "other" / "cells.csv").write_text("another")
+    before = sorted(project.rglob("*"))
+    def search(q, path=project):
+        return app.test_client().get("/api/files/workspace-search",
+                                     query_string={"project_path": str(path), "q": q})
+
+    result = search("CELLS_")
+    assert result.status_code == 200
+    assert "no-store" in result.headers["Cache-Control"]
+    assert {item["path"]: item["kind"] for item in result.get_json()["data"]["items"]} == {
+        "raw/Cells_α.csv": "File", "raw/cells_plot.png": "Figure"}
+    assert not search("cells.png").get_json()["data"]["items"]
+    assert search("cells", project / ".private").status_code == 400
+    assert search("cells", project / "alias").status_code == 400
+    assert search("cells", root).status_code == 400
+    assert search("x").status_code == search("x" * 161).status_code == 400
+    assert sorted(project.rglob("*")) == before
+
+
 def test_project_picker_never_descends_into_results(app_env, monkeypatch):
     app, root = app_env
     for name in ["z", "Alpha", ".biolab", "__tmp", "数据"]:

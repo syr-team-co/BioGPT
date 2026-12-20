@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import './index.scss';
 import { Menu, MenuProps, Spin } from 'antd';
-import { FolderOpenOutlined, MailOutlined, PlayCircleOutlined, ProjectOutlined, RobotOutlined, SettingOutlined } from '@ant-design/icons';
+import { FolderOpenOutlined, PictureOutlined, ProjectOutlined, RobotOutlined, SettingOutlined } from '@ant-design/icons';
 import { Outlet, useLocation, useNavigate } from 'react-router';
 
 import ProjectWorkspace from './ProjectWorkspace';
@@ -14,37 +14,6 @@ import { RESEARCH_WORKSPACE, TASK_STUDIO, SPECIALIST_HUB, canonicalPath, legacyP
 type MenuItem = Required<MenuProps>['items'][number] & { 'data-bio-help': string };
 
 const QuickTours = React.lazy(() => import('../components/QuickTours'));
-
-function TourButton({ initial, current, open }: { initial: LessonId; current: string; open: () => void }) {
-  const [hover, setHover] = useState(false);
-  const [show, setShow] = useState(false);
-  useEffect(() => {
-    if (!hover) return;
-    const timer = window.setTimeout(() => setShow(true), 550);
-    const dismiss = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { setHover(false); setShow(false); }
-    };
-    window.addEventListener('keydown', dismiss);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener('keydown', dismiss);
-    };
-  }, [hover]);
-  const hide = () => { setHover(false); setShow(false); };
-  const watch = () => { hide(); open(); };
-  return (
-    <div className="tour-access"
-      onPointerEnter={e => { if (e.pointerType === 'mouse') setHover(true); }}
-      onPointerLeave={hide}>
-      <button type="button" className="tour-trigger" aria-haspopup="dialog" onClick={watch}>
-        <PlayCircleOutlined /> Quick tours
-      </button>
-      {show && <React.Suspense fallback={null}>
-        <QuickTours initial={initial} current={current} preview={watch} onClose={hide} />
-      </React.Suspense>}
-    </div>
-  );
-}
 
 const items: MenuItem[] = [
   {
@@ -63,7 +32,7 @@ const items: MenuItem[] = [
     label: TASK_STUDIO.label,
     'data-bio-help': 'nav.studio',
     key: TASK_STUDIO.path,
-    icon: <MailOutlined />,
+    icon: <PictureOutlined />,
   },
   {
     label: SPECIALIST_HUB.label,
@@ -118,7 +87,6 @@ const PageLayout: React.FC = () => {
           items={items}
           style={{ minWidth: 0, flex: 1, background: 'transparent', borderBottom: 'none' }}
         />
-        <TourButton key={current} current={current} initial={suggestion} open={() => setTour(suggestion)} />
         <ContextHelp page={current} onCanvas={onCanvas} lesson={suggestion} showTour={setTour} touring={Boolean(tour)} />
         <button
           type="button"

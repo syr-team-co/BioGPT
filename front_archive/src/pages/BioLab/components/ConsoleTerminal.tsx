@@ -182,6 +182,8 @@ export const ConsoleTerminal = ({
       result: [cell.stdout, cell.stderr, cell.error, cell.traceback].filter(Boolean).join('\n'),
     }));
   }, [cells, selectedAction, isToolLoopSession, historyRun, continuation, continuationKey]);
+  const displayedRun = historyRun || selectedAction;
+  const recordedCount = Math.max(toolCalls.length, Number(displayedRun?.tool_call_count) || 0);
 
   const getToolCallKey = (call: ExecutionActionToolCall) => `${call.call_id || 'call'}:${call.sequence}`;
   const getCellKey = (cell: ReactCell) => `${cell.filename || 'call'}:${cell.turnNumber}`;
@@ -238,9 +240,23 @@ export const ConsoleTerminal = ({
       : historyError ? <div role="alert" style={{ color: '#b45309' }}>Previous records could not be loaded:{historyError}
         <Button type="link" size="small" onClick={() => setHistoryRetry(n => n + 1)}>Retry</Button></div> : null;
     if (safeCells.length === 0) {
+      const state = displayedRun?.status;
+      let notice = 'After approval, Specialist Tool Calls, actual results, and decision summaries will appear here.';
+      if (recordedCount > 0) {
+        notice = 'Tool Calls were recorded but their details have not loaded yet.';
+        if (!historyRun && onRefreshSession) notice += ' If this persists, select Refresh.';
+      } else if (state === 'paused' || displayedRun?.pause_state === 'paused') {
+        notice = 'Paused before the first Tool Call.';
+      } else if (state === 'running') {
+        notice = 'Waiting for the first Tool Call. Input checks and the first model response can take a while.';
+      } else if (state === 'confirmed' || state === 'queued' || state === 'queued_resources') {
+        notice = 'Waiting for execution to start.';
+      } else if (displayedRun && state !== 'awaiting_confirmation') {
+        notice = 'No Tool Calls recorded for this run.';
+      }
       return (
-        <div style={{ color: '#94a3b8', textAlign: 'center', padding: 24, fontSize: 13 }}>
-          {historyNotice || "After approval, Specialist Tool Calls, actual results, and decision summaries will appear here."}
+        <div style={{ color: '#64748b', textAlign: 'center', padding: 24, fontSize: 13 }}>
+          {historyNotice || <span role="status">{notice}</span>}
         </div>
       );
     }
@@ -386,7 +402,7 @@ export const ConsoleTerminal = ({
         </Space>
       ) : null}
       <span style={{ color: '#64748b', fontSize: 12 }}>
-        {toolCalls.length} {toolCalls.length === 1 ? 'call' : 'calls'}
+        {recordedCount} {recordedCount === 1 ? 'call' : 'calls'}
       </span>
       <Button size="small" icon={<ExpandOutlined />} aria-label="Expand Tool Calls"
         data-bio-help="canvas.expandLogs" onClick={() => setFullscreen(true)} />

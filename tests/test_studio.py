@@ -188,7 +188,7 @@ def test_shared_loop_only_dispatches_studio_registry(setup, monkeypatch, transpo
     from backend.services.biolab.worker import worker_agent_loop_service as loop
     _, _, task = setup
     registry, visual = studio.tools_for(task, object(), lambda _: None)
-    assert set(registry) == {'list_dir', 'read_file', 'write_file', 'run_shell', 'preview_figure', 'record_sources', 'query_project_map', 'finish_edit'}
+    assert set(registry) == {'figure_sources', 'inspect_files', 'check_outputs', 'list_dir', 'read_file', 'write_file', 'run_shell', 'preview_figure', 'record_sources', 'query_project_map', 'finish_edit'}
     ctx = loop._ToolContext(container=object(), worker_id=0, pidfile=None, on_output=lambda _: None)
     ctx.tool_registry, ctx.isolated_surface = registry, True
     ctx.message_builder = lambda *a, **kw: [{'role': 'system', 'content': 'Studio only'}]

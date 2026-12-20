@@ -13,7 +13,7 @@ from backend.services.aichat.image_artifact_service import (
     public_artifact_payload,
     save_fig_notes_for_path,
 )
-from backend.services.files import file_result_service
+from backend.services.files import file_result_service, windows_folders
 from backend.services.mapcore.store import MapCoreConflict
 from backend.services.files.chat_attachment_service import (
     resolve_project_attachment_file,
@@ -144,6 +144,47 @@ def get_file_preview():
     return get_file_preview_impl(path)
 
 
+def _workspace_root(value):
+    from backend.services.mapcore.binding import is_marked
+
+    root, _ = _project_tree_target(value)
+    files = Path(FILES_DIR).resolve()
+    raw = Path(_to_local_host_path(value)).expanduser().absolute()
+    if (root == files or not _tree_path_allowed(raw, files) or
+            (root.parent != files and not is_marked(root))):
+        raise ValueError("Choose a project")
+    return root
+
+
+@files_bp.get('/api/files/workspace-search')
+def get_workspace_search():
+    from backend.services.files.workspace_search import search_workspace
+
+    try:
+        root = _workspace_root(request.args.get("project_path", ""))
+        result = search_workspace(root, request.args.get("q", ""))
+        response = jsonify(final_data(200, "ok", result))
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
+    except (MapCoreConflict, ValueError, OSError, RuntimeError):
+        return jsonify(final_data(400, "Choose a project and search for 2–160 characters", None)), 400
+
+
+@files_bp.get('/api/files/figure-index')
+def get_figure_index():
+    from backend.services.files.figure_index import figure_index
+    import hashlib
+
+    project = request.args.get("project_path", "")
+    try:
+        root = _workspace_root(project)
+        data = figure_index(root, request.args.get("path", ""))
+        data["studio_project_id"] = hashlib.sha256(str(root).encode()).hexdigest()[:24]
+        return jsonify(final_data(200, "ok", data))
+    except (MapCoreConflict, ValueError, OSError):
+        return jsonify(final_data(404, "Figure context is unavailable for this project", None)), 404
+
+
 @files_bp.route('/api/files/docx-preview', methods=['GET'])
 def serve_docx_preview():
     _sync_file_result_service_config()
@@ -191,7 +232,31 @@ def traverse_directory_route():
         tree = with_project_collections(tree, FILES_DIR)
     else:
         tree = traverse_directory(FILES_DIR)
-    return jsonify(final_data(200, "ok", {"files": tree})), 200
+    data = {"files": tree}
+    if request.args.get('view') == 'projects':
+        data['windows_folder_picker'] = windows_folders.available()
+    return jsonify(final_data(200, "ok", data)), 200
+
+
+@files_bp.post('/api/files/windows-folder')
+def select_windows_folder():
+    try:
+        return jsonify(final_data(202, 'Choose a folder in Windows', windows_folders.begin(request))), 202
+    except PermissionError as exc:
+        return jsonify(final_data(403, str(exc), None)), 403
+    except (OSError, ValueError) as exc:
+        return jsonify(final_data(409, str(exc), None)), 409
+
+
+@files_bp.get('/api/files/windows-folder/<token>')
+def windows_folder_result(token):
+    try:
+        result = windows_folders.result(token, FILES_DIR)
+        response = jsonify(final_data(200, 'ok', result))
+        response.headers['Cache-Control'] = 'no-store'
+        return response
+    except (OSError, ValueError) as exc:
+        return jsonify(final_data(409, str(exc), None)), 409
 
 
 @files_bp.get('/api/files/children')
@@ -211,6 +276,8 @@ def list_file_children():
                 raise ValueError
         if target.resolve(strict=True) != root.resolve(strict=True) / target.relative_to(root):
             raise ValueError
+        parts = target.relative_to(root).parts
+        linked = bool(parts) and windows_folders.linked(root / parts[0])
         rows = []
         with os.scandir(target) as entries:
             for item in entries:
@@ -219,8 +286,13 @@ def list_file_children():
                     continue
                 if directory and hasattr(item, "is_junction") and item.is_junction():
                     continue
-                rows.append({"name": item.name, "path": item.path.replace("\\", "/"),
-                             "isFile": not directory, "dirList": []})
+                row = {"name": item.name, "path": item.path.replace("\\", "/"),
+                       "isFile": not directory, "dirList": []}
+                if not parts and directory and windows_folders.linked(item.path):
+                    row['windows_link'] = True
+                if linked and (parts[1] if len(parts) > 1 else item.name).casefold() in {'raw', '.windows-input'}:
+                    row['read_only'] = True
+                rows.append(row)
     except (ValueError, RuntimeError):
         return jsonify(final_data(400, "Invalid folder path", None)), 400
     except (FileNotFoundError, NotADirectoryError):
@@ -442,6 +514,7 @@ def upload_file():
     from backend.services.files.managed_file_gateway import save as managed_save
     from backend.services.mapcore.store import MapCoreConflict
     try:
+        windows_folders.guard_file_path(storage_path)
         receipt = managed_save(storage_path, file.stream, expected_sha=request.form.get('expected_sha256'))
         if receipt is not None:
             return jsonify(final_data(200, 'Saved through File Service; prior content retained',
@@ -551,7 +624,9 @@ def rename_file_entry():
     if not name or name in {'.', '..'} or any(c in name for c in '/\\\0'):
         return jsonify(final_data(400, 'Enter one valid file or folder name', None)), 400
     try:
-        found = locate(_to_local_host_path(str(data.get('path') or '')))
+        target = _to_local_host_path(str(data.get('path') or ''))
+        windows_folders.guard_file_path(target)
+        found = locate(target)
         if not found:
             raise ValueError('Managed rename requires a MapCore project')
         bound, source = found
@@ -658,6 +733,7 @@ def create_new_folder():
         if os.path.exists(target_abs):
             return jsonify(final_data(409, 'Folder already exists', {'path': target_abs})), 409
 
+        windows_folders.guard_file_path(target_abs)
         from backend.services.files.managed_file_gateway import mkdir
         receipt = mkdir(target_abs)
         if receipt is not None:
@@ -665,6 +741,8 @@ def create_new_folder():
         os.makedirs(target_abs, exist_ok=False)
         _trigger_project_map_refresh(parent_abs, source="NewFolder")
         return jsonify(final_data(200, "ok", {"path": target_abs})), 200
+    except ValueError as exc:
+        return jsonify(final_data(409, str(exc), None)), 409
     except Exception as e:
         return jsonify(final_data(500, str(e), None)), 500
 
@@ -703,6 +781,10 @@ def delete_directory():
         # 鏉╂瑩鍣峰楦款唴閸忓牐娴嗘稉铏圭卜鐎电鐭惧鍕簰绾喕绻氶崠褰掑帳缁墽鈥?
         local_path = _to_local_host_path(path)
         abs_path = os.path.abspath(local_path).replace("\\", "/")
+        try:
+            windows_folders.guard_file_path(abs_path)
+        except ValueError as exc:
+            return jsonify(final_data(403, str(exc), None)), 403
         if _is_biolab_control_path(abs_path):
             log_warning(f"[Files] Refused to delete BioLab control path: {abs_path}")
             return jsonify(final_data(403, "Refusing to delete BioLab control state (.biolab) from FileManager. Use BioLab → Reset project state instead.", {"path": path})), 403

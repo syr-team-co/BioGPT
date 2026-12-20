@@ -286,6 +286,33 @@ def test_unexpected_output_collision_changes_nothing(live):
     assert not (Path(root) / unit / "report.md").exists()
 
 
+def test_figure_index_only_offers_recorded_replacement_and_never_writes(live):
+    from backend.services.files.figure_index import figure_index
+
+    root, tasks = live
+    receipt = new_unit(tasks)
+    unit = tasks.current(receipt["action_id"])[0]["root_dir"]
+    target = unit + "/plots/panel.pdf"
+    for version in (1, 2):
+        files, runtime, run, _, ids = reviewed(live, receipt, extra={
+            "plots/panel.pdf": f"plot {version}", "scripts/render.R": "ggsave('panel.pdf')"})
+        publish(files, run["action_id"], run["execution_run_id"])
+        complete(runtime, run, ids)
+        head = tasks.store.project("p1")["head_seq"]
+        data = figure_index(root, target)
+        assert data["publication"]["run_id"] == run["execution_run_id"]
+        assert data["scripts"][0]["association"] == "same_run"
+        assert tasks.store.project("p1")["head_seq"] == head
+        if version == 1:
+            assert not data["publication"]["previous"]
+            change(tasks, receipt, {})
+        else:
+            old = Path(root) / data["publication"]["previous"]
+            assert old.read_text() == "plot 1" and (Path(root) / target).read_text() == "plot 2"
+            old.unlink()
+            assert not figure_index(root, target)["publication"]["previous"]
+
+
 def test_update_replaces_actual_outputs_without_declaring_replace(live):
     root, tasks = live
     receipt = new_unit(tasks)

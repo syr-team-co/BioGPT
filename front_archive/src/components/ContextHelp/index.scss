@@ -14,7 +14,6 @@
   font: 600 14px system-ui, sans-serif;
   .anticon { font-size: 18px; }
   &:hover, &:focus-visible, &[aria-expanded='true'] { color: #1d56ae; background: #eef5ff; }
-  @media (max-width: 1100px) { > span:last-child { display: none; } }
 }
 
 .bio-help-tip {

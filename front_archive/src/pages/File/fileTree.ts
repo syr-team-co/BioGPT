@@ -6,6 +6,9 @@ export type FileTreeEntry = {
   isLeaf: boolean;
   children?: FileTreeEntry[];
   collection?: string;
+  readOnly?: boolean;
+  windowsLink?: boolean;
+  disableCheckbox?: boolean;
 };
 
 const byName = new Intl.Collator(undefined, { sensitivity: 'base' });
@@ -20,8 +23,12 @@ export function fileTree(items: FileItem[], showHidden: boolean): FileTreeEntry[
     const title = item.name.replace(/\\/g, '/').split('/').filter(Boolean).pop() || item.name || 'unknown';
     const name = title.trim();
     if (!showHidden && (name.startsWith('.') || name.toLowerCase() === '__pycache__')) continue;
-    result.push(item.isFile ? { key, title, isLeaf: true } :
-      { key, title, isLeaf: false, collection: item.collection, children: fileTree(item.dirList || [], showHidden) });
+    const node: FileTreeEntry = { key, title, isLeaf: item.isFile };
+    if (item.read_only || item.windows_link) node.disableCheckbox = true;
+    if (item.read_only) node.readOnly = true;
+    if (item.windows_link) node.windowsLink = true;
+    result.push(item.isFile ? node :
+      { ...node, collection: item.collection, children: fileTree(item.dirList || [], showHidden) });
   }
   return result.sort(order);
 }

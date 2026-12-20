@@ -1,7 +1,7 @@
 """Compact JSON-transport catalog. Presentation only: never an execution allowlist."""
 import json
 
-CORE = frozenset({"write_and_run", "run_shell", "read_file", "list_dir", "write_file",
+CORE = frozenset({"inspect_files", "check_outputs", "figure_sources", "write_and_run", "run_shell", "read_file", "list_dir", "write_file",
                   "edit_file", "finish_task", "read_execution_evidence", "query_project_map", "view_image"})
 LOOKUP = "describe_run_tool"
 LOOKUP_SPEC = {"description": "Read the exact current Run schema of one advertised tool.",

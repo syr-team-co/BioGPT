@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
+from functools import lru_cache
 import os
 import re
 import shutil
@@ -14,7 +16,7 @@ from urllib.parse import quote
 
 import chardet
 import pandas as pd
-from flask import abort, jsonify, send_file
+from flask import abort, jsonify, request, send_file
 
 from app_config import CONFIG
 from backend.repositories import user_path_repository
@@ -161,6 +163,35 @@ def with_public_url(path_str: str) -> str:
     return path_str
 
 
+def _display_version(target):
+    stamp = target.stat()
+    return hashlib.sha256(str((stamp.st_dev, stamp.st_ino, stamp.st_mtime_ns, stamp.st_ctime_ns,
+                               stamp.st_size)).encode()).hexdigest()[:24]
+
+
+@lru_cache(maxsize=48)
+def _thumbnail(base, relative, version):
+    # Cache only bounded, derived pixels; the outer route checks permissions
+    # and re-stats before every lookup (including conditional 304 requests).
+    from PIL import Image, ImageOps
+    from .image_view_service import _bounded_read, MAX_FILE_BYTES, MAX_PIXELS
+
+    target = base / relative
+    raw = _bounded_read(base, relative, target, limit=MAX_FILE_BYTES)
+    if len(raw) > MAX_FILE_BYTES:
+        raise ValueError("Thumbnail source too large")
+    with Image.open(io.BytesIO(raw)) as image:
+        if image.width * image.height > MAX_PIXELS or image.format not in {"PNG", "JPEG", "WEBP", "GIF", "BMP"}:
+            raise ValueError("Unsupported thumbnail")
+        image.thumbnail((640, 440), Image.Resampling.LANCZOS)
+        rgba = ImageOps.exif_transpose(image).convert("RGBA")
+        rgb = Image.new("RGB", rgba.size, "white")
+        rgb.paste(rgba, mask=rgba.getchannel("A"))
+        out = io.BytesIO()
+        rgb.save(out, "JPEG", quality=87)
+        return out.getvalue()
+
+
 def serve_public_file_impl(subpath: str):
     base = Path(FILES_DIR).resolve()
     # Retain the lexical path for MapCore's no-symlink/control-path validation.
@@ -173,6 +204,16 @@ def serve_public_file_impl(subpath: str):
     _inspect_preview_read(str(base / subpath))
     if not target.exists() or not target.is_file():
         abort(404)
+    if request.args.get("thumb") == "1" and target.suffix.lower() in {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp"}:
+        try:
+            version = _display_version(target)
+            small = _thumbnail(base, target.relative_to(base).as_posix(), version)
+            response = send_file(io.BytesIO(small), mimetype="image/jpeg", etag="thumb-" + version)
+            response.headers["Cache-Control"] = "private, no-cache"
+            return response
+        except (ValueError, OSError, SyntaxError):
+            # An unsupported preview must not take down the original file.
+            pass
     response = send_file(str(target))
     if target.suffix.lower() in {".html", ".htm"}:
         response.headers["Content-Security-Policy"] = (
@@ -538,7 +579,6 @@ def get_file_preview_impl(path: str | None):
             file_record = bundle.get("file")
 
         if file_record:
-            bundle = get_file_bundle_by_path(check_path)
             notes_record = bundle.get("file_notes")
             if notes_record and notes_record.get("payload_char"):
                 data_notes = str(notes_record.get("payload_char") or "")
@@ -550,6 +590,9 @@ def get_file_preview_impl(path: str | None):
         _log_warning("Preview error:", e)
 
     download_url = with_public_url(check_path)
+    target = Path(check_path)
+    if target.is_file() and target.suffix.lower() in {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".pdf"} and download_url != check_path:
+        download_url += ("&" if "?" in download_url else "?") + "v=" + _display_version(target)
     res_data = {
         "type": "unknown",
         "csvResult": {"dataSource": [], "columns": []},
@@ -589,6 +632,8 @@ def get_file_preview_impl(path: str | None):
     if lower_path.endswith((".png", ".jpg", ".jpeg", ".gif", ".svg", ".bmp", ".webp")):
         res_data["type"] = "image"
         res_data["imgResult"] = download_url
+        if "?v=" in download_url and target.suffix.lower() != ".svg":
+            res_data["thumbnailUrl"] = download_url + "&thumb=1"
         res_data["metaText"] = None
         artifact = public_artifact_payload(
             ensure_artifact_for_path(

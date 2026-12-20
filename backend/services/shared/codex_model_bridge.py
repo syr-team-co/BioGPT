@@ -33,6 +33,46 @@ from .performance_trace import current_scope
 log = logging.getLogger(__name__)
 
 
+_NATIVE_CONTEXT_TAGS = {
+    "developer": ("skills_instructions", "plugins_instructions", "recommended_plugins"),
+    "user": ("skill", "plugin"),
+}
+
+
+def _without_native_capabilities(items):
+    """Exclude CLI catalog replays and automatic $skill expansions on the wire.
+
+    BioGPT sends its conversation as a JSON array, not as standalone XML
+    blocks. Never rewrite the JSON, Specialist instructions, tool results or
+    the CLI's permissions block, which may share a message with a catalog.
+    """
+    if not isinstance(items, list):
+        return items
+    result = []
+    for item in items:
+        if isinstance(item, dict) and item.get("type") == "message":
+            tags = _NATIVE_CONTEXT_TAGS.get(item.get("role"))
+            parts = item.get("content")
+            if tags and isinstance(parts, list) and parts:
+                kept = [part for part in parts if not _native_block(part, tags)]
+                if not kept:
+                    continue
+                if len(kept) != len(parts):
+                    item = {**item, "content": kept}
+        result.append(item)
+    return result
+
+
+def _native_block(part, tags):
+    if not isinstance(part, dict) or part.get("type") != "input_text":
+        return False
+    text = part.get("text")
+    if not isinstance(text, str):
+        return False
+    text = text.strip()
+    return any(text.startswith(f"<{tag}>") and text.endswith(f"</{tag}>") for tag in tags)
+
+
 class BridgeEndpoint(tuple):
     def __new__(cls, url, token, bind_turn):
         value = super().__new__(cls, (url, token))
@@ -133,6 +173,8 @@ def model_bridge(provider, *, model=None, cancel=None, register=None, timeout=18
                     for key in ("model", "instructions", "input", "reasoning", "include", "text")
                     if key in request
                 }
+                if "input" in body:
+                    body["input"] = _without_native_capabilities(body["input"])
                 body.update(store=False, stream=True)
                 cache_key = _prompt_cache_key(base_url, host_scope, model or request.get("model"))
                 if cache_key is not None:

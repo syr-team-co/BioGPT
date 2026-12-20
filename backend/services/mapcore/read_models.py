@@ -26,14 +26,26 @@ RUN_FIELDS = (
 )
 
 
-def run_index(conn, project_id, *, summary_only=False):
+def run_index(conn, project_id, *, summary_only=False, retained_only=False, action_ids=None):
     fields = [key for key in RUN_FIELDS if not summary_only or key not in {"input_refs", "contract_ref"}]
+    if retained_only:
+        # Cards only need to distinguish an update with a retained result.
+        fields = ("action_id", "execution_run_id", "status", "delivery_version", "plan_version",
+                  "attempt_no", "result_status", "outputs_discarded")
+    filters = []
+    if action_ids is not None:
+        if not action_ids:
+            return []
+        filters.append(db.entities.c.payload["action_id"].as_string().in_(action_ids))
+    if retained_only:
+        filters.append(db.entities.c.payload["status"].as_string() == "completed")
     rows = conn.execute(
         select(*[db.entities.c.payload[k].label(k) for k in fields])
         .where(
             db.entities.c.project_id == project_id,
             db.entities.c.entity_type == "execution_run",
             db.entities.c.deleted.is_(False),
+            *filters,
         )
         .order_by(db.entities.c.updated_at, db.entities.c.entity_id)
     ).mappings()
@@ -48,7 +60,7 @@ def revision_key(ref):
     return ref["entity_id"], int(ref["revision"])
 
 
-def pinned_payloads(conn, project_id, kind, refs, *, fields=None):
+def pinned_payloads(conn, project_id, kind, refs, *, fields=None, include_deleted=True):
     """Only exact (id, revision) pairs in this snapshot. Never fall back to latest."""
     keys = list({revision_key(ref) for ref in refs if ref})
     v = db.versions.c
@@ -56,14 +68,38 @@ def pinned_payloads(conn, project_id, kind, refs, *, fields=None):
     result = {}
     # Two parameters per key. Also works with older SQLite parameter limits.
     for i in range(0, len(keys), 400):
-        rows = conn.execute(select(v.entity_id, v.revision, *columns).where(
+        query = select(v.entity_id, v.revision, *columns).where(
             v.project_id == project_id, v.entity_type == kind,
             tuple_(v.entity_id, v.revision).in_(keys[i:i + 400]),
-        )).mappings()
+        )
+        if not include_deleted:
+            query = query.where(v.deleted.is_(False))
+        rows = conn.execute(query).mappings()
         for row in rows:
             result[row["entity_id"], row["revision"]] = (
                 {k: row[k] for k in fields} if fields else row["payload"]
             )
+    return result
+
+
+def available_input_revisions(conn, project_id, refs, *, confirming=False):
+    """Current input fences. Never reuse these across transactions or tool calls."""
+    keys = list({r["artifact_id"] for r in refs if r.get("artifact_id")})
+    e = db.entities.c
+    columns = [e.entity_id, e.revision]
+    if confirming:
+        columns.extend((e.payload["archived"].label("archived"), e.payload["staged"].label("staged"),
+                        e.payload["verified_stamp"]["directory"].label("directory")))
+    result = {}
+    for i in range(0, len(keys), 400):
+        rows = conn.execute(select(*columns).where(
+            e.project_id == project_id, e.entity_type == "artifact", e.deleted.is_(False),
+            e.entity_id.in_(keys[i:i + 400]), e.payload["availability"].as_string() == "available",
+        )).mappings()
+        for row in rows:
+            if confirming and (row["archived"] or row["staged"] or row["directory"]):
+                continue
+            result[row["entity_id"]] = row["revision"]
     return result
 
 
@@ -91,8 +127,8 @@ class CardSnapshot:
     result_paths: dict
 
     @classmethod
-    def load(cls, conn, project_id, task_rows, result_paths=None):
-        active = {aid: row["payload"] for aid, row in task_rows.items() if not row["deleted"]}
+    def load(cls, conn, project_id, task_rows, result_paths=None, *, include_deleted=False):
+        active = {aid: row["payload"] for aid, row in task_rows.items() if include_deleted or not row["deleted"]}
         if result_paths is None:
             # Session reads don't have the canvas artifact index. Fetch only
             # published paths explicitly referenced by these cards.
@@ -146,7 +182,7 @@ def session_lifecycle(conn, project_id, session_id):
     ]
 
 
-def attach_session_history(conn, project_id, actions):
+def attach_session_history(conn, project_id, actions, *, receipt_cursor=None):
     """Fetch summaries and current receipts in batches, preserving per-Run ordering."""
     e = db.entities.c
     c = db.tool_calls.c
@@ -171,6 +207,25 @@ def attach_session_history(conn, project_id, actions):
     # Native receipts take precedence over the legacy embedded list.
     native = {}
     run_ids = list(current)
+    # A cursor is only an optimization, never an authority. Only omit a
+    # contiguous, terminal prefix on this exact Run. The pending tail is mutable.
+    if receipt_cursor and len(run_ids) == 1:
+        run_id, after, last_id = receipt_cursor
+        if run_id in current and 0 < after <= 2**31 - 1 and last_id:
+            scope = (c.project_id == project_id, c.run_id == run_id)
+            prefix = select(func.count()).where(
+                *scope, c.sequence <= after, c.status.in_(("completed", "failed"))
+            ).scalar_subquery()
+            match = conn.execute(select(c.call_id).where(
+                *scope, c.sequence == after, c.call_id == last_id, prefix == after
+            )).first()
+            if match:
+                tail = conn.execute(select(c.payload).where(
+                    *scope, c.sequence > after
+                ).order_by(c.sequence)).scalars().all()
+                current[run_id].update(tool_calls=tail, tool_calls_after=after,
+                                       tool_call_count=after + len(tail))
+                return
     for i in range(0, len(run_ids), 400):
         for run_id, payload in conn.execute(select(c.run_id, c.payload).where(
             c.project_id == project_id, c.run_id.in_(run_ids[i:i + 400]),
@@ -207,10 +262,13 @@ def call_activity_index(conn, project_id, run_ids):
     return result
 
 
-def task_updates(bound):
+def task_updates(bound, *, with_revision=False, since=None):
     """New upstream evidence is a suggestion, never automatic invalidation."""
     with bound.store.read_snapshot() as conn:
-        bound.tasks()._live(conn)
+        project = bound.tasks()._live(conn)
+        token = f"{bound.project_id}:{project['head_seq']}"
+        if with_revision and token == since:
+            return {"revision": token, "unchanged": True}
         tasks = {
             r["entity_id"]: r
             for r in conn.execute(
@@ -237,6 +295,7 @@ def task_updates(bound):
             r["action_id"]: r
             for r in runs
             if r["status"] == "completed"
+            and not r.get("outputs_discarded") and r.get("result_status") != "discarded"
             and r["execution_run_id"] in available
             and r["action_id"] in tasks
         }
@@ -298,4 +357,4 @@ def task_updates(bound):
                     can_apply=review["can_apply"],
                 )
             result[aid] = hint
-        return result
+        return {"revision": token, "updates": result} if with_revision else result

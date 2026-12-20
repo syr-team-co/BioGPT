@@ -535,6 +535,7 @@ export interface WorkerProfile {
 export interface WorkerScopeRef {
   scopeKey: string;
   workerType: string;
+  executionSessionId?: string;
   rosterEntryId?: string;
   workerId?: number;
   workerName?: string;
@@ -1385,6 +1386,7 @@ export interface ArtifactPreviewData {
   } | null;
   txtResult?: string;
   imgResult?: string;
+  thumbnailUrl?: string;
   dataNotes?: string | null;
   metaText?: string | null;
   downloadUrl?: string;

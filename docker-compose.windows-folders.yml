@@ -1,0 +1,17 @@
+# Local Windows + WSL2 Docker only. The host helper shares this one directory.
+# Consumers receive new read-only mounts; nothing propagates back to the host.
+services:
+  backend:
+    environment:
+      BIOGPT_WINDOWS_FOLDERS: "1"
+    volumes:
+      - &project-files
+        type: bind
+        source: ./files
+        target: /app/files
+        bind:
+          propagation: rslave
+          create_host_path: false
+  biolab-runner:
+    volumes:
+      - *project-files

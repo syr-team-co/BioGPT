@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>BioGPT · Setup</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+:root{--paper:#ffffff;--bg:#f3f7fa;--ink:#122c3f;--muted:#4b6475;--line:#dfe9ef;--soft:#f1f7fb;--accent:#006c78;--cta:#006a78}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(circle at 20% 17%,#0198ad0c,transparent 39%),var(--bg);color:var(--ink);font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{margin:24px auto;width:min(520px,93vw);border:1px solid var(--line);background:var(--paper);border-radius:24px;padding:clamp(24px,5vw,44px);box-shadow:0 12px 50px #20364b0c}
+header{display:flex;align-items:center;gap:12px;font-size:21px;font-weight:650;letter-spacing:-.55px}
+header svg{width:44px;height:44px}
+small{font-weight:500;letter-spacing:.2px;margin-left:auto;color:var(--muted);font-size:13px}
+h1{font-size:27px;line-height:1.25;letter-spacing:-.6px;margin:33px 0 13px}
+p{color:var(--muted);margin:0;overflow-wrap:anywhere}
+a{color:var(--accent)}
+button,select{width:100%;font:inherit;border-radius:12px;min-height:48px}
+button{margin-top:24px;font-weight:580;background:var(--cta);color:white;border:0;cursor:pointer}
+button:hover{filter:brightness(1.12)}
+button:disabled{opacity:.55;cursor:wait}
+:focus-visible{outline:3px solid #369aff;outline-offset:3px}
+select{margin-top:18px;font-size:14px;text-overflow:ellipsis;border:1px solid var(--line);padding:0 10px;background:var(--soft);color:var(--ink)}
+footer{display:flex;gap:12px;justify-content:space-between;margin-top:23px;font-size:13px;color:var(--muted)}
+ol{list-style:none;padding:0;margin:25px 0 0}
+li{display:flex;align-items:center;gap:12px;color:var(--muted);padding:9px 0;font-size:15px}
+li:before{content:"";width:18px;height:18px;border:1px solid var(--line);border-radius:50%;text-align:center;line-height:18px;font-size:12px}
+.current{color:var(--ink);font-weight:600}
+.current:before{border:2px solid var(--line);border-top-color:var(--accent);animation:spin 1s linear infinite;width:16px;height:16px}
+.done:before{content:"✓";color:white;background:var(--cta);border-color:var(--cta)}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.current:before{animation:none}}
+@media(prefers-color-scheme:dark){:root{--ink:#edf4f9;--muted:#a7bfcf;--bg:#0f1921;--paper:#182832;--line:#334654;--soft:#20333f;--accent:#86e3df;--cta:#007884}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="syrBioGPT">
+  <defs>
+    <linearGradient id="bg" x1="10" y1="8" x2="54" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#16A34A"/>
+      <stop offset="0.55" stop-color="#0891B2"/>
+      <stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="leaf" x1="19" y1="14" x2="46" y2="49" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#DCFCE7"/>
+      <stop offset="1" stop-color="#BBF7D0"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#bg)"/>
+  <path d="M33 48c-9.5-3.8-15-11.2-15-20.1 0-7.4 5.2-13.2 12.2-13.2 4.1 0 7.1 1.8 8.8 4.8 1.4-.7 3.2-1.1 5.3-1.1 5.1 0 8.7 3.8 8.7 9.2C53 37.1 44.9 44.4 33 48Z" fill="url(#leaf)" opacity="0.95"/>
+  <path d="M31.5 45.5c1.1-8.7 5-16.7 11.8-23.9" fill="none" stroke="#047857" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M24 29c4.6.4 8.8 2 12.5 4.9" fill="none" stroke="#047857" stroke-width="2.6" stroke-linecap="round" opacity="0.85"/>
+  <circle cx="22" cy="22" r="3.2" fill="#ECFEFF" opacity="0.95"/>
+  <circle cx="46" cy="39" r="2.4" fill="#ECFEFF" opacity="0.75"/>
+</svg>
+BioGPT<small>macOS</small></header>
+<section aria-live="polite">
+<h1 id="title">BioGPT</h1>
+<p id="message"></p>
+</section>
+<select id="projects" aria-label="BioGPT installation" hidden></select>
+<ol id="steps" hidden></ol>
+<button type="button" id="action" hidden></button>
+<footer><span id="hint"></span><a id="help" target="_blank" rel="noopener noreferrer" href="https://docs.docker.com/desktop/setup/install/mac-install/" hidden>Docker Desktop ↗</a></footer>
+</main>
+<script>
+'use strict'
+const zh=navigator.language.toLowerCase().startsWith('zh')
+const t=(cn,en)=>zh?cn:en
+document.documentElement.lang=zh?'zh-CN':'en'
+document.title='BioGPT · '+t('安装与启动','Setup')
+const $=id=>document.getElementById(id)
+const key=location.hash.slice(1)
+const action=$('action'),projects=$('projects'),steps=$('steps'),hint=$('hint'),help=$('help')
+const stages=['Docker Desktop',t('本机配置','Local settings'),t('应用与模型工具','Application & model tools'),t('数据库与服务','Database & services'),t('工作区检查','Workspace check')]
+stages.forEach(name=>{const li=document.createElement('li');li.textContent=name;steps.append(li)})
+let last='',failures=0,busy=false,finished=false,began=0
+const request=(path,options={})=>fetch('/'+path,{...options,headers:{Authorization:'Bearer '+key},mode:'same-origin',credentials:'omit',cache:'no-store',redirect:'error'})
+function render(state){
+ const {Phase,Message,NeedsDocker,Choices,Step,URL,Note}=state
+ let title='',text=Message,next='',info=''
+ help.hidden=!NeedsDocker&&Phase!=='error'
+ steps.hidden=Phase!=='busy'
+ projects.hidden=Phase!=='choose'||Choices.length===1
+ if(Phase==='welcome'){
+  title=t('在 Mac 上安装 BioGPT','Set up BioGPT on your Mac')
+  text=NeedsDocker?t('将从 Docker 官网下载 Docker Desktop。请确认 Mac 授权和 Docker 使用条款，之后会自动继续安装 BioGPT。','Download Docker Desktop from Docker. Review its prompts and terms on your Mac. BioGPT setup will then continue automatically.'):t('先检查本机是否已有 BioGPT。有则关联原服务，没有则安装到你的个人目录，并添加桌面快捷方式。','We’ll check for an existing BioGPT installation before setting up the app and adding a desktop shortcut.')
+  next=NeedsDocker?t('下载 Docker 并继续','Download Docker & continue'):t('继续','Continue')
+  info=t('首次需联网 · 建议预留 30 GB','Internet required · 30 GB recommended')
+ }else if(Phase==='choose'){
+  title=t('使用现有安装','Use your installation')
+  text=t('原程序、项目和数据库都保留在原处。只添加启动入口。','Your projects, app and database stay in place. Only a launcher will be added.')
+  if(Choices.length===1)text+='\n'+Choices[0]
+  if(last!==Phase){projects.replaceChildren(...Choices.map((p,i)=>new Option(p,i)))}
+  next=t('关联并打开','Connect & open')
+  info=t('不会复制项目数据','Project files won’t be copied')
+ }else if(Phase==='busy'){
+  title=t('正在准备 BioGPT','Preparing BioGPT')
+  if(last!==Phase)began=Date.now()
+  const seconds=Math.max(0,Math.floor((Date.now()-began)/1000))
+  const elapsed=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')
+  info=elapsed+' · '+t('完成后自动打开工作区','Your workspace will open when ready')
+  Array.from(steps.children).forEach((li,i)=>li.className=i+1<Step?'done':i+1===Step?'current':'')
+ }else if(Phase==='ready'){
+  if(!/^http:\/\/localhost:[0-9]{4,5}\/workerspace$/.test(URL))throw Error()
+  title=t('准备就绪','Ready')
+  text=Note||t('正在打开工作区…','Opening your workspace…')
+  next=t('打开 BioGPT','Open BioGPT')
+  finished=true
+  action.onclick=()=>location.replace(URL)
+  setTimeout(action.onclick,Note?4500:450)
+ }else{
+  title=t('需要检查','Check setup')
+  next=NeedsDocker?t('下载 Docker 并重试','Download Docker & retry'):t('重试','Retry')
+ }
+ last=Phase
+ $('title').textContent=title
+ $('message').textContent=text
+ action.hidden=!next
+ action.textContent=next
+ hint.textContent=info
+}
+async function poll(){
+ if(finished)return
+ if(!busy){
+  try{
+   const r=await request('state')
+   if(!r.ok)throw Error()
+   const state=await r.json()
+   if(!busy)render(state)
+   failures=0
+  }catch{
+   if(++failures>=4){
+    $('title').textContent=t('安装窗口已关闭','Setup window closed')
+    $('message').textContent=t('请再次打开 BioGPT。','Open BioGPT again.')
+    action.hidden=steps.hidden=projects.hidden=true
+    hint.textContent=''
+    return
+   }
+  }
+ }
+ if(!finished)setTimeout(poll,900)
+}
+action.onclick=async()=>{
+ if(busy)return
+ action.disabled=busy=true
+ try{await request('start',{method:'POST',body:last==='choose'?projects.value:''})}
+ catch{}finally{busy=action.disabled=false}
+}
+poll()
+</script>
+</body>
+</html>

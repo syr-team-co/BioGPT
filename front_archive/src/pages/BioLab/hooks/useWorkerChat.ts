@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { message } from 'antd';
+import { chatDraftKey } from '../WorkspaceRoster';
 import { verifyMapCoreStart } from '../MapCoreActions';
 import { ChatHistoryRequests, executionSessionWorkerIdentity, specialistChatRunProgressText, specialistChatFailureText } from '../WorkerChatStateUtils';
 import { readChatClearResponse } from '../workerChatClearResponse';
@@ -38,6 +39,9 @@ interface UseWorkerChatResult {
   workerChatWorker: WorkerScopeRef | null;
   workerChatAttachments: ChatAttachment[];
   workerChatAttachmentUploading: boolean;
+  workerDraftScope?: string;
+  hasDraftAttachments: (key: string) => boolean;
+  sendWorkspaceMessage: (worker: WorkerScopeRef, text: string) => boolean;
   workerChatSessions: Record<string, WorkerChatSessionState>;
   setWorkerChatVisible: Dispatch<SetStateAction<boolean>>;
   setWorkerChatWorker: Dispatch<SetStateAction<WorkerScopeRef | null>>;
@@ -45,7 +49,7 @@ interface UseWorkerChatResult {
   resetWorkerChatState: () => void;
   migrateWorkerChatScope: (sourceScopeKey: string, targetRef: WorkerScopeRef) => void;
   loadWorkerChatSession: (workerLike: any, force?: boolean) => Promise<void>;
-  handleOpenWorkerChat: (workerLike: any) => Promise<void>;
+  handleOpenWorkerChat: (workerLike: any, draftText?: string) => Promise<void>;
   handleCloseWorkerChat: () => void;
   handleSendWorkerChatMessage: (content?: string) => Promise<void>;
   handleUploadWorkerChatAttachment: (file: File) => Promise<void>;
@@ -233,13 +237,21 @@ export function useWorkerChat({
   onSelectWorkerScope,
 }: UseWorkerChatOptions): UseWorkerChatResult {
   const [workerChatVisible, setWorkerChatVisible] = useState(false);
+  const [fileDraft, setFileDraft] = useState<{ scope: string; folder: string; token: number; text: string }>();
   const [planningChat, setPlanningChat] = useState<{ scopeKey: string; context: TaskPlanningChatContext; draft: { token: number; text: string } } | null>(null);
   const planningOpenRequest = useRef(0);
   const notifiedProposals = useRef(new Set<string>());
   useEffect(() => { setPlanningChat(null); planningOpenRequest.current += 1; }, [currentFolder]);
   const [workerChatWorker, setWorkerChatWorker] = useState<WorkerScopeRef | null>(null);
-  const [workerChatAttachments, setWorkerChatAttachments] = useState<ChatAttachment[]>([]);
-  const [workerChatAttachmentUploading, setWorkerChatAttachmentUploading] = useState(false);
+  const currentPlanningChat = taskPlanningForScope(planningChat, workerChatWorker?.scopeKey);
+  const revision = currentPlanningChat?.context;
+  const workerDraftScope = revision ? JSON.stringify([revision.action_id, revision.expected_action_version, revision.operation]) : undefined;
+  const draftKey = chatDraftKey(currentFolder, workerChatWorker?.scopeKey, workerDraftScope);
+  const [files, setFiles] = useState<Record<string, ChatAttachment[]>>({});
+  const [uploads, setUploads] = useState<Record<string, number>>({});
+  const workerChatAttachments = files[draftKey] || [];
+  const workerChatAttachmentUploading = Boolean(uploads[draftKey]);
+  const hasDraftAttachments = (key: string) => !!(files[key]?.length || uploads[key]);
   const [workerChatSessions, setWorkerChatSessions] = useState<Record<string, WorkerChatSessionState>>({});
   const workerChatWorkerRef = useRef<WorkerScopeRef | null>(null);
   const workerChatPendingTimersRef = useRef<Record<string, number[]>>({});
@@ -339,14 +351,15 @@ export function useWorkerChat({
     workerChatRunPollersRef.current = {};
     setWorkerChatVisible(false);
     setWorkerChatWorker(null);
-    setWorkerChatAttachments([]);
+    setFiles({});
+    setUploads({});
     setWorkerChatSessions({});
     workerIncrementalTurnRef.current = {};
   }, [clearWorkerChatPendingTimers]);
 
   const handleUploadWorkerChatAttachment = useCallback(async (file: File) => {
     if (!currentFolder) throw new Error('Open a Project before uploading an attachment.');
-    setWorkerChatAttachmentUploading(true);
+    setUploads(prev => ({ ...prev, [draftKey]: (prev[draftKey] || 0) + 1 }));
     try {
       const form = new FormData();
       form.append('project_path', currentFolder);
@@ -361,20 +374,18 @@ export function useWorkerChat({
       }
       const attachment = parseChatAttachments([payload?.data?.attachment])[0];
       if (!attachment) throw new Error('Attachment upload returned no file descriptor.');
-      setWorkerChatAttachments((existing) => [
-        ...existing.filter((item) => item.path !== attachment.path),
+      setFiles(prev => ({ ...prev, [draftKey]: [
+        ...(prev[draftKey] || []).filter(item => item.path !== attachment.path),
         attachment,
-      ].slice(-8));
+      ].slice(-8) }));
     } finally {
-      setWorkerChatAttachmentUploading(false);
+      setUploads(prev => ({ ...prev, [draftKey]: Math.max(0, (prev[draftKey] || 0) - 1) }));
     }
-  }, [apiBaseUrl, currentFolder]);
+  }, [apiBaseUrl, currentFolder, draftKey]);
 
   const handleRemoveWorkerChatAttachment = useCallback((attachmentId: string) => {
-    setWorkerChatAttachments((existing) => existing.filter(
-      (item) => item.attachmentId !== attachmentId,
-    ));
-  }, []);
+    setFiles(prev => ({ ...prev, [draftKey]: (prev[draftKey] || []).filter(item => item.attachmentId !== attachmentId) }));
+  }, [draftKey]);
 
   const migrateWorkerChatScope = useCallback((sourceScopeKey: string, targetRef: WorkerScopeRef) => {
     const sourceKey = String(sourceScopeKey || '').trim();
@@ -857,14 +868,19 @@ export function useWorkerChat({
     }
   }, [apiBaseUrl, appendWorkerIncrementalTurnMessage, applyWorkerExecutionSessionDetails, currentFolder, getAssignedTasksForWorker, getLatestScriptSnippetForWorker, pollSpecialistChatRun, setResolvedWorkerDbId, toWorkerScopeRef, updateWorkerChatRefFromResponse]);
 
-  const handleOpenWorkerChat = useCallback(async (workerLike: any) => {
+  const handleOpenWorkerChat = useCallback(async (workerLike: any, draftText?: string) => {
     const workerRef = toWorkerScopeRef(workerLike);
     if (!workerRef?.scopeKey) return;
+    if (typeof draftText === 'string' && draftText) {
+      planningOpenRequest.current += 1;
+      setPlanningChat(null);
+      setFileDraft({ scope: workerRef.scopeKey, folder: currentFolder, token: Date.now(), text: draftText });
+    } else setFileDraft(undefined);
     onSelectWorkerScope(workerRef.scopeKey);
     setWorkerChatWorker(workerRef);
     setWorkerChatVisible(true);
     await loadWorkerChatSession(workerRef, false);
-  }, [loadWorkerChatSession, onSelectWorkerScope, toWorkerScopeRef]);
+  }, [loadWorkerChatSession, onSelectWorkerScope, toWorkerScopeRef, currentFolder]);
 
   useEffect(() => {
     const open = (event: Event) => {
@@ -907,6 +923,9 @@ export function useWorkerChat({
     if (workerChatWorkerRef.current?.scopeKey) {
       clearWorkerChatPendingTimers(workerChatWorkerRef.current.scopeKey);
     }
+    planningOpenRequest.current += 1;
+    setPlanningChat(null);
+    setFileDraft(undefined);
     setWorkerChatVisible(false);
     setWorkerChatWorker(null);
   }, [clearWorkerChatPendingTimers]);
@@ -991,13 +1010,12 @@ export function useWorkerChat({
     workerChatWorker,
   ]);
 
-  const handleSendWorkerChatMessage = useCallback(async (draft?: string) => {
-    if (!workerChatWorker || !currentFolder) return;
-    if (sessionsRef.current[workerChatWorker.scopeKey]?.sending || sendsInFlight.current.has(workerChatWorker.scopeKey)) return;
-    const attachments = [...workerChatAttachments];
+  const sendChatTurn = useCallback(async (workerRef: WorkerScopeRef, draft: string,
+    attachments: ChatAttachment[], attachmentKey: string, planningChat: typeof currentPlanningChat) => {
+    if (!workerRef || !currentFolder) return;
+    if (sessionsRef.current[workerRef.scopeKey]?.sending || sendsInFlight.current.has(workerRef.scopeKey)) return;
     const content = (draft || '').trim() || (attachments.length > 0 ? "Please review and analyze the attached files." : '');
     if (!content) return;
-    const workerRef = workerChatWorker;
     const workerType = workerRef.workerType;
     const workerKey = workerRef.scopeKey;
     sendsInFlight.current.add(workerKey);
@@ -1072,7 +1090,9 @@ export function useWorkerChat({
       const rawRun = data?.data?.run || {};
       const activeRun = parseSpecialistChatRun(rawRun, pendingId);
       if (!activeRun.runId) throw new Error('Gateway did not return a Chat Run ID.');
-      setWorkerChatAttachments([]);
+      if (attachments.length) setFiles(prev => ({
+        ...prev, [attachmentKey]: (prev[attachmentKey] || []).filter(item => !attachments.includes(item)),
+      }));
       setWorkerChatSessions((prev) => {
         const existing = prev[workerKey] || makeEmptyWorkerChatSession();
         return {
@@ -1126,10 +1146,26 @@ export function useWorkerChat({
     pollSpecialistChatRun,
     resolveWorkerDbId,
     scheduleWorkerChatPendingUpdates,
-    workerChatAttachments,
-    workerChatWorker,
-    planningChat,
   ]);
+
+  const handleSendWorkerChatMessage = (draft = '') =>
+    sendChatTurn(workerChatWorker, draft, workerChatAttachments, draftKey, currentPlanningChat);
+
+  // A deliberate click/Enter is the only trigger. Never dispatch from a render,
+  // effect, late history response or the current Tool Calls selection.
+  const sendWorkspaceMessage = (worker: WorkerScopeRef, text: string) => {
+    const key = chatDraftKey(currentFolder, worker.scopeKey);
+    if (!text.trim() || !currentFolder || workerChatVisible || sendsInFlight.current.has(worker.scopeKey)) return false;
+    planningOpenRequest.current += 1;
+    setPlanningChat(null);
+    setFileDraft(undefined);
+    onSelectWorkerScope(worker.scopeKey);
+    setWorkerChatWorker(worker);
+    setWorkerChatVisible(true);
+    if (hasDraftAttachments(key) || sessionsRef.current[worker.scopeKey]?.sending) return false;
+    void sendChatTurn(worker, text, [], key, null);
+    return true;
+  };
 
   const handleStopWorkerChatReply = useCallback(async () => {
     if (!workerChatWorker || !currentFolder) return;
@@ -1446,10 +1482,12 @@ export function useWorkerChat({
     }
   }, [appendWorkerIncrementalTurnMessage, buildWorkerScopeKey]);
 
-  const currentPlanningChat = taskPlanningForScope(planningChat, workerChatWorker?.scopeKey);
   return {
+    workerDraftScope,
+    hasDraftAttachments,
+    sendWorkspaceMessage,
     workerChatPlanContext: currentPlanningChat?.context || null,
-    workerChatDraft: currentPlanningChat?.draft,
+    workerChatDraft: currentPlanningChat?.draft || (fileDraft?.scope === workerChatWorker?.scopeKey && fileDraft?.folder === currentFolder ? fileDraft : undefined),
     clearWorkerChatPlanContext: () => setPlanningChat(null),
     workerChatVisible,
     workerChatWorker,

@@ -3,6 +3,7 @@ import { Alert, Button, Card, Descriptions, Drawer, Space, Spin, Table, Tabs, Ta
 import { FullscreenExitOutlined, FullscreenOutlined, SyncOutlined } from '@ant-design/icons';
 import type { ArtifactPreviewData, WorkflowArtifact } from '../BioLabTypes';
 import ArtifactImagePreview from './ArtifactImagePreview';
+import FigureActions, { type FigureActionsProps } from './FigureActions';
 import { pdfDocumentPreviewUrl } from '../ArtifactPreviewUtils';
 
 export interface ArtifactPreviewDrawerProps {
@@ -14,6 +15,7 @@ export interface ArtifactPreviewDrawerProps {
   error?: string;
   onClose: () => void;
   onRefresh: () => void;
+  figureActions?: FigureActionsProps;
 }
 
 const getPathBaseNameLocal = (rawPath?: string | null): string => {
@@ -32,6 +34,7 @@ const ArtifactPreviewDrawer = ({
   error,
   onClose,
   onRefresh,
+  figureActions,
 }: ArtifactPreviewDrawerProps) => {
   const [expanded, setExpanded] = useState(false);
   useEffect(() => { if (!visible) setExpanded(false); }, [visible]);
@@ -96,7 +99,9 @@ const ArtifactPreviewDrawer = ({
                 )}
                 {previewData && (
                   <div>
-                    {hasDownload && !hasImage && (
+                    {visible && figureActions && (hasImage || previewType === 'pdf') && <FigureActions
+                      key={resolvedPath} {...figureActions} current={previewData} resolvedPath={resolvedPath} />}
+                    {hasDownload && (
                       <div style={{ marginBottom: 10 }}>
                         <Button type="link" href={previewData.downloadUrl} target="_blank" rel="noreferrer">
                           Open / Download

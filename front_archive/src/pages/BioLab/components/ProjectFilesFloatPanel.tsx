@@ -1,3 +1,4 @@
+import { saveView, workspaceView } from '../WorkspaceView';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Dropdown, Empty, Input, message, Modal, Spin, Tooltip, Tree } from 'antd';
 import type { TreeDataNode } from 'antd';
@@ -41,6 +42,7 @@ type ProjectFileNode = TreeDataNode & {
 };
 
 export interface ProjectFilesFloatPanelProps {
+  mapCore?: boolean;
   apiBaseUrl: string;
   projectPath: string;
   onOpenArtifactPreview: (artifact: WorkflowArtifact) => void | Promise<void>;
@@ -80,6 +82,7 @@ const replaceNodeChildren = (
 });
 
 const ProjectFilesFloatPanel = ({
+  mapCore,
   apiBaseUrl,
   projectPath,
   onOpenArtifactPreview,
@@ -147,18 +150,20 @@ const ProjectFilesFloatPanel = ({
   }, [fetchDirectory, projectPath]);
 
   useEffect(() => {
-    if (!projectPath) return;
+    // Only legacy projects need adoption and filesystem reconciliation. MapCore
+    // already has a live subscription; opening its canvas must not list every bundle.
+    if (!projectPath || mapCore) return;
     let disposed = false;
     const watch = async (initial = false) => {
       try {
-        await taskBundleRequest(apiBaseUrl, projectPath, initial ? '?adopt_legacy=1' : '');
-        if (initial && !disposed) taskBundleChanged();
+        const result = await taskBundleRequest(apiBaseUrl, projectPath, initial ? '?adopt_legacy=1' : '');
+        if (initial && !disposed && result?.authority !== 'mapcore') taskBundleChanged();
       } catch (err) { if (!disposed) setError(String(err)); }
     };
     void watch(true);
     const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void watch(); }, 60000);
     return () => { disposed = true; window.clearInterval(timer); };
-  }, [apiBaseUrl, projectPath]);
+  }, [apiBaseUrl, projectPath, mapCore]);
 
   useEffect(() => {
     const changed = () => { if (open) void refreshRoot(); };
@@ -170,8 +175,8 @@ const ProjectFilesFloatPanel = ({
     ++generation.current;
     setDeletePreview(null); setDeletingPath('');
     setMoveNode(null); setMoveDestination(''); setMoving(false);
-    expanded.current = [];
-    setExpandedKeys([]);
+    expanded.current = workspaceView(projectPath).folders || [];
+    setExpandedKeys(expanded.current);
     setTreeData([]);
     setError('');
   }, [projectPath]);
@@ -445,6 +450,7 @@ const ProjectFilesFloatPanel = ({
                 onExpand={(keys) => {
                   expanded.current = keys.map(String);
                   setExpandedKeys(expanded.current);
+                  saveView(projectPath, { folders: expanded.current.slice(0, 36) });
                 }}
                 titleRender={renderTreeTitle}
                 loadData={(treeNode) => loadChildren(treeNode as unknown as ProjectFileNode)}

@@ -309,6 +309,15 @@ def project_flow_plan():
             if not isinstance(data.get("plan"), dict):
                 return jsonify({"code": 409, "msg": "MapCore task mutations require the task command API; canvas deltas are not authority"}), 409
             save_presentation(bound, data["plan"], expected_revision=data.get("layout_revision"))
+        view = request.args.get("view") if request.method == "GET" else None
+        if view == "card":
+            aid = (request.args.get("action_id") or "").strip()
+            card = project_flow(bound, detail_id=aid) if aid else None
+            if not card:
+                return jsonify({"code": 404, "msg": "Task not found"}), 404
+            return _plan_json(card)
+        if view == "canvas":
+            return _plan_json(project_flow(bound, compact=True))
         return jsonify({"code": 200, "msg": "ok", "data": project_flow(bound)}), 200
 
     if request.method == "GET":
@@ -386,12 +395,38 @@ def project_flow_plan():
     }), 400
 
 
+def _plan_json(data):
+    response = jsonify({"code": 200, "msg": "ok", "data": data})
+    response.vary.add("Accept-Encoding")
+    response.headers["Cache-Control"] = "private, no-store"
+    return response, 200
+
+
+@project_flow_bp.after_app_request
+def _compress_plan_response(response):
+    """Encode only finalized canvas/card JSON, after the summary display hook."""
+    if (request.endpoint != "project_flow.project_flow_plan" or request.method != "GET"
+            or request.args.get("view") not in ("canvas", "card")
+            or response.status_code != 200 or response.is_streamed or not response.is_json
+            or "Content-Encoding" in response.headers or "Accept-Encoding" not in response.vary):
+        return response
+    if (response.content_length or 0) >= 2048 and request.accept_encodings["gzip"] > 0:
+        import gzip
+
+        response.set_data(gzip.compress(response.get_data(), compresslevel=3))
+        response.headers["Content-Encoding"] = "gzip"
+    return response
+
+
 @project_flow_bp.route("/plan/stream", methods=["GET"])
 def project_flow_plan_stream():
     from backend.services.mapcore.binding import resolve
     bound = resolve(request.args.get("folder", ""))
     if bound:
         from backend.routes.mapcore_stream import response
+        if request.args.get("view") == "canvas":
+            since = request.args.get("since", type=int) if request.args.get("project_id") == bound.project_id else None
+            return response(bound, compact=True, since=since)
         return response(bound)
     return build_plan_stream_response(request.args.get("folder", ""))
 

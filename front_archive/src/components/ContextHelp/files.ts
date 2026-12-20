@@ -130,15 +130,15 @@ export const filesHelp = {
   ],
   'studio.sources': [
     'Trace the original figure',
-    'Check the project paths used as references for this edit. These source files stay read-only in Studio.',
+    'In Edit history, open File details to see paths for this edit. Originals stay read-only.',
   ],
   'studio.outputs': [
     'Find edited files',
-    'Select a figure to preview it in Edited or Compare view. Select another file, such as a script, to download it.',
+    'Open Downloads under More options to save figures, scripts or data. Use the selector above a figure to switch outputs.',
   ],
   'studio.history': [
     'Review earlier edits',
-    'Expand a turn to inspect its file changes and tool calls. Use a saved snapshot to restore that turn’s starting files.',
+    'Open More options, then Edit history. Expand a turn to inspect changes or restore the files from before that turn.',
   ],
   'studio.env': [
     'Review software changes',
@@ -177,8 +177,8 @@ export const filesHelp = {
     'Drag a box on the figure, then describe what should change there. The page and area accompany your next request.',
   ],
   'studio.editor': [
-    'Direct the figure editor',
-    'Describe what to change and what to keep. For example: Move the legend below the plot and keep all colors.',
+    'View the conversation',
+    'Expand to read replies and check Tool Calls. Collapse to make more room for the figure.',
   ],
   'studio.calls': [
     'Inspect the latest steps',
@@ -222,11 +222,7 @@ export const filesHelp = {
   ],
   'studio.figure': [
     'Choose the original',
-    'Select this figure, check its path and edit task name, then choose Open in Studio.',
-  ],
-  'studio.unsupported': [
-    'Choose a figure instead',
-    'Only PDF, PNG, JPEG and TIFF files can start an edit. Mention related scripts or data in the conversation.',
+    'Select the figure, then choose Open in Studio. You can change the name or environment in Options.',
   ],
   'studio.name': [
     'Name this revision',

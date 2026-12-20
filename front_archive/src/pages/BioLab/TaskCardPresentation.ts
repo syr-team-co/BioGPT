@@ -14,6 +14,11 @@ export function applyTaskActivityDelta(plan: any, activity: Record<string, Execu
   const nodes = plan.nodes.map((node: any) => {
     const next = activity?.[node.execution_run_id];
     if (!next || next.run_id !== node.execution_run_id || JSON.stringify(next) === JSON.stringify(node.activity)) return node;
+    // A delayed poll can arrive after a newer stream event from the same Run.
+    const current = node.activity?.run_id === next.run_id ? node.activity.latest_call : undefined;
+    const incoming = next.latest_call;
+    if (current && (!incoming || current.sequence > incoming.sequence ||
+      (current.sequence === incoming.sequence && current.status !== 'running' && incoming.status === 'running'))) return node;
     changed = true;
     return { ...node, activity: next };
   });
@@ -77,7 +82,7 @@ export function taskActivityCalls(action: ExecutionSessionAction) {
   const calls = (action.tool_calls || []).map(call => ({ ...call, description: call.decision_summary }));
   const preview = action.activity?.run_id === action.execution_run_id ? action.activity : null;
   const latest = [...calls, ...(preview?.latest_call ? [preview.latest_call] : [])]
-    .sort((a, b) => b.sequence - a.sequence)[0];
+    .sort((a, b) => b.sequence - a.sequence || Number(a.status === 'running') - Number(b.status === 'running'))[0];
   const completed = [...calls, ...(preview?.last_completed_call ? [preview.last_completed_call] : [])]
     .filter(call => call.status === 'completed' && (call.exit_code == null || call.exit_code === 0))
     .sort((a, b) => b.sequence - a.sequence)[0];
@@ -113,6 +118,23 @@ export function taskResultSummary(action: ExecutionSessionAction): string {
   return candidates.map(text => text?.trim()).find(text => text
     && !/^Tool Call loop (succeeded|failed)\./i.test(text) && !/^Reached the step limit/i.test(text))
     || 'No result explanation was recorded. Open the outputs or ask the Specialist to review them.';
+}
+
+/** Hints only: never dispatch or retry based on error text. */
+export function recoveryHint(action: ExecutionSessionAction): string {
+  if (!['failed', 'needs_attention'].includes(action.status)) return '';
+  if (action.publication_status === 'blocked')
+    return 'Check File history and the publication message first. Outputs may already exist; avoid rerunning the analysis blindly.';
+  const reason = taskFailureReason(action);
+  if (/oauth|authentication|unauthorized|sign.in|\b401\b/i.test(reason))
+    return 'Verify the active connection in Settings → AI Models and sign in again if required.';
+  if (/timed? out|timeout|proxy|connection failed/i.test(reason))
+    return 'Check the model connection and proxy in Settings, then inspect Tool Calls for work already saved.';
+  if (/ModuleNotFoundError|no package called|missing dependency/i.test(reason))
+    return 'Check which Specialist environment ran the command. Ask the Specialist to verify that dependency in the same environment.';
+  if (/no such file|file not found|unavailable.*input|missing input/i.test(reason))
+    return 'Use Find or the Files panel to check the path. Copy the existing path into Chat before revising the plan.';
+  return 'Check the last Tool Call and any saved files before choosing whether to update this task.';
 }
 
 export function taskFailureReason(action: ExecutionSessionAction): string {

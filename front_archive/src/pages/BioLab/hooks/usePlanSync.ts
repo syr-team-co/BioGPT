@@ -3,6 +3,7 @@ import type { MutableRefObject } from 'react';
 import { authoritativeActionNodeStatus } from '../TaskLifecycleUtils';
 
 type PlanSyncParams = {
+  currentFolder: string;
   apiBaseUrl: string;
   setCurrentPlan: (updater: any) => void;
   setCurrentRunId: (id: number | null) => void;
@@ -34,6 +35,10 @@ export const usePlanSync = (params: PlanSyncParams) => {
   } = params;
 
   const planRefreshTimerRef = useRef<number | null>(null);
+  const active = useRef({ folder: params.currentFolder, project: '', revision: -1 });
+  if (active.current.folder !== params.currentFolder) {
+    active.current = { folder: params.currentFolder, project: '', revision: -1 };
+  }
 
   const isTerminalRunState = useCallback((state?: string | null): boolean => {
     const normalized = String(state || '').toUpperCase();
@@ -53,6 +58,12 @@ export const usePlanSync = (params: PlanSyncParams) => {
   }, [currentRunIdRef, currentRunStateRef, isRunInFlight]);
 
   const syncStatusesFromPlan = useCallback((planData: any) => {
+    if (planData?.projection === 'canvas' && planData.authority === 'mapcore') {
+      const state = active.current;
+      if (state.project === planData.project_id && state.revision > planData.map_revision) return false;
+      state.project = planData.project_id;
+      state.revision = planData.map_revision;
+    }
     const newStatuses: Record<string, any> = {};
     const sessionActionIds = new Set<string>();
     // The backend plan endpoint reconciles persisted RUNNING nodes against the
@@ -159,12 +170,18 @@ export const usePlanSync = (params: PlanSyncParams) => {
     // WorkerCenter roster-only imports may legitimately have team_roster before any task nodes exist,
     // so do not require nodes.length > 0 before accepting the persisted plan.
     try {
-      const planRes = await fetch(`${apiBaseUrl}/api/biolab/project-flow/plan?folder=${encodeURIComponent(folder)}`);
+      const scope = active.current;
+      const planRes = await fetch(`${apiBaseUrl}/api/biolab/project-flow/plan?folder=${encodeURIComponent(folder)}&view=canvas`);
       const planData = await planRes.json();
+      if (scope !== active.current || scope.folder !== folder) return;
       const latestPlan = planData?.data;
       const hasPlanNodes = Array.isArray(latestPlan?.nodes) && latestPlan.nodes.length > 0;
       const hasTeamRoster = Array.isArray(latestPlan?.team_roster) && latestPlan.team_roster.length > 0;
       const hasPersistedPlan = planData.code === 200 && latestPlan && (Array.isArray(latestPlan.nodes) || hasTeamRoster);
+      if (hasPersistedPlan && latestPlan.authority === 'mapcore') {
+        if (syncStatusesFromPlan(latestPlan) !== false) setCurrentPlan(latestPlan);
+        return;
+      }
       if (hasPersistedPlan) {
         setCurrentPlan(latestPlan);
       }

@@ -77,15 +77,19 @@ def transform_summaries(value, translate, *, field: str = ''):
     return value
 
 
-def english_task_summaries(project_path: str, payload):
+def _translations(project_path: str) -> dict[str, str]:
     path = catalog_path(project_path)
     try:
         stat = path.stat() if path else None
     except OSError:
-        return payload
+        return {}
     if not stat:
-        return payload
-    translations = _read_catalog(str(path), (stat.st_mtime_ns, stat.st_size))
+        return {}
+    return _read_catalog(str(path), (stat.st_mtime_ns, stat.st_size))
+
+
+def english_task_summaries(project_path: str, payload):
+    translations = _translations(project_path)
     if not translations:
         return payload
     return transform_summaries(payload, lambda source: translations.get(source, source))
@@ -101,7 +105,8 @@ def install_task_summary_display(app):
         relevant = relevant or request.path.startswith('/api/worker/execution-session')
         relevant = relevant or request.path == '/api/projects/workspace'
         if (not relevant or '/events' in request.path or response.is_streamed
-                or not response.is_json or response.status_code != 200):
+                or not response.is_json or response.status_code != 200
+                or response.headers.get('Content-Encoding', 'identity') != 'identity'):
             return response
         data = request.get_json(silent=True) if request.method != 'GET' else request.args
         data = data if hasattr(data, 'get') else {}
@@ -115,8 +120,12 @@ def install_task_summary_display(app):
             project = str(_project_tree_target(str(project))[0])
         except (ValueError, OSError):
             return response
+        # Avoid parsing large task responses again when no catalog exists.
+        translations = _translations(project)
+        if not translations:
+            return response
         original = response.get_json()
-        translated = english_task_summaries(project, original)
+        translated = transform_summaries(original, lambda source: translations.get(source, source))
         if translated != original:
             response.set_data(app.json.dumps(translated))
         return response

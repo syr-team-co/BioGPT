@@ -118,9 +118,12 @@ def tools(legacy, planning=False):
         },
         _spec(
             "project_files",
-            "Read/list project files. Read-only, bounded and paged; no task card required.",
+            "Read/list project files. For multiple text sources choose inspect with path, also and literal focus terms "
+            "for line-numbered excerpts. Only read can provide full-file handoff evidence. Read-only; no task required.",
             {
-                "operation": {"type": "string", "enum": ["read", "list"]},
+                "operation": {"type": "string", "enum": ["read", "list", "inspect"]},
+                "also": {"type": "array", "items": STRING, "maxItems": 5},
+                "focus": {"type": "array", "items": STRING, "maxItems": 8},
                 "path": STRING,
                 "offset": {"type": "integer", "minimum": 0},
             },
@@ -190,11 +193,20 @@ def tools(legacy, planning=False):
     return result
 
 
-def read_files(bound, *, operation, path, offset=0):
+def read_files(bound, *, operation, path, offset=0, also=None, focus=None):
     from backend.services.files.mapcore_filesystem import ProjectFilesystem
 
     # Reuse the filesystem path validator, without registering reads as changes.
     fs = ProjectFilesystem(bound.project_path)
+    if operation == "inspect":
+        import json
+        from types import SimpleNamespace
+        from backend.services.files.task_inspection import inspect_batch
+        if also is not None and not isinstance(also, list):
+            raise ValueError("also must be a list of project file paths")
+        context = SimpleNamespace(project_path=bound.project_path, should_stop=lambda: False, should_pause=lambda: False)
+        code, result = inspect_batch(context, {"paths": [path, *(also or [])], "focus": focus or []})
+        return {"ok": code == 0, **json.loads(result)}
     raw = str(path).replace("\\", "/")
     prefix = "/workspace/project_data/"
     if raw.startswith(prefix):

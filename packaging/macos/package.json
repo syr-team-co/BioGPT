@@ -1,0 +1,11 @@
+{
+  "name": "biogpt-macos-packager",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Development-only tools to render the existing logo as ICNS and assemble a Universal application",
+  "dependencies": {
+    "@resvg/resvg-js": "2.6.2",
+    "jszip": "3.10.1"
+  }
+}

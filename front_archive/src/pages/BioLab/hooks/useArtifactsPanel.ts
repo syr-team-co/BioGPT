@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { resolveChatImagePath } from '../ChatImagePreviewUtils';
 import { loadArtifactPreview, PreviewRequestGate } from '../ArtifactPreviewUtils';
 
 type ArtifactLike = {
@@ -77,21 +78,9 @@ export const useArtifactsPanel = (params: {
     }
   }, [apiBaseUrl]);
 
-  const resolveArtifactPathForPreview = useCallback((artifactPath: string): string => {
-    const raw = String(artifactPath || '').trim();
-    if (!raw) return '';
-    const normalizedCurrentFolder = String(currentFolder || '').replace(/\\/g, '/').replace(/\/+$/, '');
-    const isWindowsAbs = /^[a-zA-Z]:[\\/]/.test(raw);
-    const isWslAbs = raw.startsWith('/mnt/');
-    const isUnixAbs = raw.startsWith('/') && !raw.startsWith('./');
-    const isHttpUrl = /^https?:\/\//i.test(raw);
-    if (isWindowsAbs || isWslAbs || isUnixAbs || isHttpUrl) return raw;
-    if (!normalizedCurrentFolder) return raw;
-    if (raw.startsWith('./')) {
-      return `${normalizedCurrentFolder}/${raw.slice(2)}`;
-    }
-    return `${normalizedCurrentFolder}/${raw.replace(/^\/+/, '')}`;
-  }, [currentFolder]);
+  const resolveArtifactPathForPreview = useCallback(
+    (path: string) => resolveChatImagePath(path, currentFolder), [currentFolder],
+  );
 
   const fetchArtifactPreview = useCallback(async (item: ArtifactLike, opts?: { silent?: boolean }) => {
     if (!item?.path) return;

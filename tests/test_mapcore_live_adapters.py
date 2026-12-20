@@ -62,6 +62,10 @@ def test_typed_tool_router_queries_shared_map_and_reads_inputs(live):
         read_files(bound, operation="read", path="/workspace/project_data/raw.txt")["content"]
         == "real input"
     )
+    excerpts = read_files(bound, operation="inspect", path="raw.txt", also=[".biolab/mapcore/binding.json"])
+    assert not excerpts["ok"] and "_evidence_dependencies" not in excerpts
+    assert excerpts["files"][0]["excerpts"] == ["1: real input"]
+    assert not excerpts["files"][1]["ok"]
     for path in ("../outside", ".biolab/mapcore/binding.json", "/etc/passwd"):
         with pytest.raises(ValueError):
             read_files(bound, operation="read", path=path)

@@ -8,6 +8,9 @@ assert.equal(taskRunLabel({ delivery_version: 2, plan_version: 4, attempt_no: 4,
 
 const old = { execution_run_id: 'exe_old', status: 'completed', output_dir: 'runs/001' };
 const base = { execution_run_id: 'exe_new', execution_intent: 'revise', run_history: [old] };
+const discarded = { ...old, execution_run_id: 'discarded', outputs_discarded: true };
+assert.equal(taskUpdateView({ ...base, status: 'failed', run_history: [discarded] }).retained, false);
+assert.equal(taskUpdateView({ ...base, status: 'failed', run_history: [old, discarded] }).completed?.execution_run_id, 'exe_old');
 for (const [status, label] of Object.entries({
   awaiting_confirmation: 'Update awaiting approval', confirmed: 'Update queued', queued_resources: 'Update queued',
   running: 'Update in progress', reviewing: 'Update in progress', failed: 'Update failed', needs_attention: 'Update needs review', cancelled: 'Update stopped',

@@ -66,6 +66,8 @@ from backend.services.biolab.worker.container_runtime_service import (
 from backend.services.biolab.worker.worker_runtime_service import WorkerRuntime
 from backend.services.files.chat_attachment_service import build_model_user_content
 from backend.services.files.image_view_service import TOOL_SPEC as VIEW_IMAGE_TOOL
+from backend.services.files import task_inspection
+from backend.services.files.figure_index import FIGURE_TOOL
 from backend.services.shared.openai_client_service import resolve_openai_route
 from backend.services.shared.performance_trace import traced_entry, traced_span, record_usage, span
 from backend.services.specialist.instance_registry_service import (
@@ -277,21 +279,26 @@ def _stream_shell_profiled(ctx, cmd):
     from backend.services.runtime.first_tool_profile import stage
     with stage("sandbox_wrapper"):
         cmd = _bounded_project_command(ctx, cmd)
-    exec_id, output_gen = WorkerRuntime.stream_command(
-        ctx.container, _interruptible(cmd, ctx.pidfile), ctx.worker_id, workdir=ctx.workdir,
-    )
+    from backend.services.shared.performance_trace import record_event
+    started = time.monotonic()
+    with span("shell.dispatch"):
+        exec_id, output_gen = WorkerRuntime.stream_command(
+            ctx.container, _interruptible(cmd, ctx.pidfile), ctx.worker_id, workdir=ctx.workdir,
+        )
     chunks: list[str] = []
     with stage("stream_drain"):
         for chunk in output_gen:
             if not chunk:
                 continue
+            if not chunks:
+                record_event("shell.first_output", elapsed_ms=round((time.monotonic() - started) * 1000, 3))
             text = chunk.decode("utf-8", errors="replace") if isinstance(chunk, (bytes, bytearray)) else str(chunk)
             chunks.append(text)
             try:
                 ctx.on_output(text)
             except Exception:
                 pass
-    with stage("exit_receipt"):
+    with stage("exit_receipt"), span("shell.exit_receipt"):
         return _inspect_exit_code(exec_id), "".join(chunks)
 
 
@@ -736,6 +743,9 @@ TOOL_REGISTRY: dict[str, dict[str, Any]] = {
             "max_chars": {"type": "integer", "minimum": 256, "maximum": 2500},
             "explanation": {"type": "string"}}, "required": []},
     },
+    "figure_sources": FIGURE_TOOL,
+    "inspect_files": {**task_inspection.INSPECT, "handler": task_inspection.inspect_batch},
+    "check_outputs": {**task_inspection.CHECK, "handler": lambda ctx, args: task_inspection.inspect_batch(ctx, args, check=True)},
     "view_image": {
         "handler": _tool_view_image,
         "description": VIEW_IMAGE_TOOL['function']['description'],
@@ -966,6 +976,11 @@ def _tool_effects_for_context(
 ) -> dict[str, Any]:
     effects = _tool_effects(name, args, exit_code)
     verified_changes = getattr(ctx, 'verified_environment_changes', None) if name in {'run_shell', 'write_and_run'} else None
+    if name in {"run_shell", "write_and_run"}:
+        attrs = getattr(getattr(ctx, "container", None), "attrs", None)
+        image = attrs.get("Image") if isinstance(attrs, dict) else None
+        if isinstance(image, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", image):
+            effects["runtime_image_id"] = image
     if name == 'write_and_run':
         effects['workspace_changed'] = bool(getattr(ctx, 'last_script_written', False))
     if verified_changes is not None:
@@ -1206,7 +1221,7 @@ def _json_protocol_hint(*, include_task_completion: bool = False, registry=None,
 
 def _source_format_tool_error(ctx, name, args):
     control = getattr(ctx, "task_completion", None)
-    if getattr(control, "format_only_stamps", None) is None or name in {"finish_task", "read_file", "list_dir"}:
+    if getattr(control, "format_only_stamps", None) is None or name in {"finish_task", "read_file", "list_dir", "inspect_files", "check_outputs", "figure_sources"}:
         return None
     absolute = "/workspace/project_data/" + control.delivery_path
     if name in {"write_file", "edit_file"} and args.get("path") == absolute:
@@ -1513,7 +1528,12 @@ def _build_messages(
            "instead of silently choosing a different target. Do not bypass the confirmed Run/file bounds. "
            if source_first else "Continue the frozen Plan until done or genuinely blocked. ")
         + "Read/check actual outputs. "
-        "Batch independent data/schema/environment checks into one command. After checking unknown inputs, "
+        "Batch independent data/schema/environment checks into one command. Prefer inspect_files(paths, focus) "
+        "for related project scripts, tables and reports. For edits to existing figures use figure_sources(path) if "
+        "provenance is unclear. Use check_outputs(paths) for one structural check of all "
+        "affected files (PDF page count/size, raster dimensions, table shape) without repeated interpreter or "
+        "layout-model imports. When pixels are actually needed, compare related "
+        "images together with view_image(path, also). After checking unknown inputs, "
         "prefer one complete reusable script per coherent analysis stage with write_and_run, rather than "
         "many tiny exploratory commands or a separate model round just to execute a script already written. "
         "Keep stage logs and intermediate checkpoints inside long scripts. Inspect failures before retrying; "

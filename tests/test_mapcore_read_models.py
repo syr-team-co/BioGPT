@@ -13,6 +13,53 @@ from backend.services.mapcore.store import MapCoreConflict
 from backend.services.mapcore.views import project_flow
 
 
+def test_canvas_projection_and_unchanged_head_stream(live):
+    import gzip
+    from flask import Flask
+    from backend.routes.project_flow_routes import _plan_json, project_flow_bp
+    from backend.routes.mapcore_stream import response
+    from test_mapcore_execution import confirm, claim, start, tool
+
+    root, commands = live
+    bound = resolve(root)
+    runtime = bound.executions()
+    run = confirm(runtime, create(commands, "active", inputs=[]))
+    claim(runtime, run)
+    start(runtime, run)
+    full = project_flow(bound)
+    hints = task_updates(bound, with_revision=True)
+    assert hints["updates"] == task_updates(bound)
+    assert task_updates(bound, with_revision=True, since=hints["revision"])["unchanged"]
+    assert not task_updates(bound, with_revision=True, since="another:1").get("unchanged")
+    compact = project_flow(bound, compact=True)
+    node = compact["nodes"][0]
+    assert compact["edges"] == full["edges"]
+    assert not set(node).intersection(("result_digest", "outputs", "output_files", "current_result_files"))
+    assert node["action_status"] == "running"
+    assert project_flow(bound, detail_id=node["id"]) == {
+        **full["nodes"][0], "card_revision": node["card_revision"]}
+    assert project_flow(bound, detail_id="another") is None
+    app = Flask(__name__)
+    app.register_blueprint(project_flow_bp)
+    canvas_url = "/api/biolab/project-flow/plan?view=canvas"
+    tool(runtime, run, "started")
+    assert bound.store.project(bound.project_id)["head_seq"] == compact["map_revision"]
+    with app.test_request_context(canvas_url, headers={"Accept-Encoding": "gzip"}):
+        resp = app.process_response(_plan_json([compact] * 4)[0])
+        assert resp.headers["Content-Encoding"] == "gzip"
+        assert app.json.loads(gzip.decompress(resp.data))["data"][0] == compact
+        stream = response(bound, compact=True, since=compact["map_revision"])
+        it = iter(stream.response)
+        assert next(it).startswith(": synchronized")
+        assert "activity_update" in next(it)
+        stream.close()
+    with app.test_request_context(canvas_url, headers={"Accept-Encoding": "gzip;q=0"}):
+        assert not app.process_response(_plan_json([compact] * 4)[0]).headers.get("Content-Encoding")
+        stream = response(bound, compact=True, since=compact["map_revision"] - 1)
+        assert "plan_update" in next(iter(stream.response))
+        stream.close()
+
+
 def test_workspace_edit_uses_sql_and_detects_stale_edits(live):
     root, commands = live
     aid = create(commands)["action_id"]

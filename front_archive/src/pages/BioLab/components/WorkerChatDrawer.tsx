@@ -12,6 +12,7 @@ import {
   SyncOutlined,
 } from '@ant-design/icons';
 import CodeBlock from '../../../components/CodeBlock';
+import { chatDraftKey } from '../WorkspaceRoster';
 import SpecialistChatComposer from './SpecialistChatComposer';
 import ProjectFileApprovals from './FileChangePanel';
 import { loadChatImagePreview, resolveChatImagePath } from '../ChatImagePreviewUtils';
@@ -25,6 +26,8 @@ import type {
 
 export interface WorkerChatDrawerProps {
   draftPrefill?: { token: number; text: string };
+  draftScope?: string;
+  drafts?: Map<string, string>;
   visible: boolean;
   workerType: string | null;
   workerDisplayName: string;
@@ -151,6 +154,7 @@ export const ChatImagePreview = ({
   const [openUrl, setOpenUrl] = useState('');
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
+  const container = useRef<HTMLDivElement>(null);
   const resolvedPath = useMemo(
     () => resolveChatImagePath(rawPath, currentFolder),
     [rawPath, currentFolder],
@@ -175,15 +179,24 @@ export const ChatImagePreview = ({
         if (!cancelled) setLoading(false);
       }
     };
-    void loadPreview();
+    const observer = container.current && typeof IntersectionObserver !== 'undefined'
+      ? new IntersectionObserver(entries => {
+        if (!cancelled && entries.some(entry => entry.isIntersecting)) {
+          observer?.disconnect();
+          void loadPreview();
+        }
+      }, { rootMargin: '320px' }) : null;
+    if (observer && container.current) observer.observe(container.current);
+    else void loadPreview();
     return () => {
+      observer?.disconnect();
       cancelled = true;
       controller.abort();
     };
   }, [apiBaseUrl, resolvedPath, retry]);
 
   return (
-    <div
+    <div ref={container}
       style={{
         border: '1px solid #e2e8f0',
         borderRadius: 8,
@@ -209,7 +222,10 @@ export const ChatImagePreview = ({
           <img
             src={previewUrl}
             alt={rawPath}
-            onError={() => setError('The image could not be loaded. Retry or open the original file.')}
+            onError={() => {
+              if (openUrl && openUrl !== previewUrl) setPreviewUrl(openUrl);
+              else setError('The image could not be loaded. Retry or open the original file.');
+            }}
             style={{
               display: 'block',
               maxWidth: '100%',
@@ -250,6 +266,8 @@ export const ChatImagePreview = ({
 
 const WorkerChatDrawer = ({
   draftPrefill,
+  draftScope,
+  drafts: sharedDrafts,
   visible,
   workerType,
   workerDisplayName,
@@ -268,6 +286,10 @@ const WorkerChatDrawer = ({
   apiBaseUrl,
   currentFolder,
 }: WorkerChatDrawerProps) => {
+  // Keep only user-edited drafts in memory. A plan revision is a different
+  // conversation from general Chat, even when assigned to the same Specialist.
+  const drafts = useMemo(() => sharedDrafts || new Map<string, string>(), [sharedDrafts, currentFolder]);
+  const draftKey = chatDraftKey(currentFolder, workerScopeKey || workerType, draftScope);
   const chatMessages = session?.messages || [];
   const isBusy = !!(session?.loading || session?.sending);
   const chatBodyRef = useRef<HTMLDivElement | null>(null);
@@ -547,7 +569,8 @@ const WorkerChatDrawer = ({
             api={apiBaseUrl || ''} project={currentFolder} scope={workerScopeKey || `worker:${workerId}`}
             busy={isBusy} revision={String(chatMessages[chatMessages.length - 1]?.id || '')} onContinue={onSend}
           /></div> : null}
-          <SpecialistChatComposer key={`${currentFolder}:${workerScopeKey || workerType}`} prefill={draftPrefill}
+          <SpecialistChatComposer key={draftKey} prefill={draftPrefill} initialDraft={drafts.get(draftKey)}
+            rememberDraft={value => { if (value) drafts.set(draftKey, value); else drafts.delete(draftKey); }}
             sending={!!session?.sending} loadingHistory={!!session?.loading}
             uploading={!!attachmentUploading} attachmentCount={attachments.length} onSend={onSend} onStop={onStop}>
             <Upload

@@ -24,6 +24,21 @@ from .performance_trace import record_event, record_usage, span
 from .codex_request_monitor import monitored_request
 
 
+# Codex is a model transport, not a second Specialist. Disable native
+# discovery as well as the initial catalog and subsequent skill updates.
+# These are process-local overrides, never edits to the login's config.toml.
+_NATIVE_SKILL_OVERRIDES = {
+    "features.plugins": False,
+    "features.remote_plugin": False,
+    "features.recommended_plugins": False,
+    "features.skill_search": False,
+    "features.skill_mcp_dependency_install": False,
+    "features.skill_catalog_deltas": False,
+    "skills.bundled.enabled": False,
+    "skills.include_instructions": False,
+}
+
+
 def _launch_identity(provider):
     """Retire idle native processes after an atomic managed CLI upgrade."""
     from pathlib import Path
@@ -58,7 +73,7 @@ def _process(provider, cursor, system, budget, model, cancel, register):
     except OSError:
         auth_revision = None
     identity = digest([provider, cli_env({}), system, model, auth_revision,
-                       _launch_identity(provider),
+                       _launch_identity(provider), _NATIVE_SKILL_OVERRIDES,
                        budget.policy.idle_seconds, budget.policy.max_attempts,
                        read_generation("codex", auth_file.parent)])
     key = ("codex", str(auth_file.parent), str(cursor.root))
@@ -106,6 +121,7 @@ def _spawn(provider, cwd, bridge, *, policy=None):
     # Explicit overrides keep unrelated account CLI settings out of the model
     # transport. Even a resumed thread is launched with the same restrictions.
     config = {
+        **_NATIVE_SKILL_OVERRIDES,
         "features.shell_tool": False,
         "features.unified_exec": False,
         "features.apply_patch_freeform": False,

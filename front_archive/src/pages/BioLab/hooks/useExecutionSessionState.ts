@@ -3,6 +3,7 @@ import type { Dispatch, SetStateAction, MutableRefObject } from 'react';
 import type { ExecutionSessionDetails, ExecutionSessionSummary, WorkerScopeRef } from '../BioLabTypes';
 import { executionSessionWorkerIdentity } from '../WorkerChatStateUtils';
 import { SessionReads } from '../SessionReads';
+import { receiptCursor } from '../ReceiptCursor';
 import {
   mergeExecutionSessionSnapshots,
   normalizeExecutionSessionDetails,
@@ -147,14 +148,18 @@ export function useExecutionSessionState({
   const fetchWorkerExecutionSessionDetails = useCallback(async (workerLike: any, actionId = '') => {
     const workerRef = toWorkerScopeRef(workerLike);
     if (!workerRef?.scopeKey || !currentFolder) return null;
-    return reads.request(workerRef.scopeKey, JSON.stringify([currentFolder, actionId]), async signal => {
+    const sessionId = actionId && workerRef.executionSessionId;
+    return reads.request(workerRef.scopeKey, JSON.stringify([currentFolder, sessionId, actionId]), async signal => {
       const params = new URLSearchParams({
         folder: currentFolder,
         worker_type: workerRef.workerType,
       });
+      const cursor = receiptCursor(workerExecutionSessionDetailsRef.current[workerRef.scopeKey], sessionId || '', actionId);
+      if (cursor) Object.entries(cursor.params).forEach(([k, v]) => params.set(k, v));
       if (actionId) {
         params.set('view', 'selected');
         params.set('action_id', actionId);
+        if (sessionId) params.set('execution_session_id', sessionId);
       }
       if (workerRef.workerName) params.set('worker_name', workerRef.workerName);
       if (workerRef.rosterEntryId) params.set('roster_entry_id', workerRef.rosterEntryId);
@@ -189,6 +194,7 @@ export function useExecutionSessionState({
         }
         const data = json?.data || null;
         if (data?.execution_session) {
+          cursor?.restore(data.execution_session);
           applyWorkerExecutionSessionDetails({
             sourceScopeKey: workerRef.scopeKey,
             workerType: workerRef.workerType,

@@ -6,7 +6,7 @@ export function resolveChatImagePath(rawPath: string, currentFolder?: string): s
   if (!raw) return '';
   if (/^https?:\/\//i.test(raw)) return raw;
   const folder = String(currentFolder || '').replace(/\\/g, '/').replace(/\/+$/, '');
-  if (raw.startsWith('/workspace/project_data')) {
+  if (raw === '/workspace/project_data' || raw.startsWith('/workspace/project_data/')) {
     const suffix = raw.slice('/workspace/project_data'.length).replace(/^\/+/, '');
     return folder ? `${folder}${suffix ? `/${suffix}` : ''}` : raw;
   }
@@ -24,7 +24,7 @@ export async function loadChatImagePreview(path: string, apiBaseUrl = '', signal
   if (String(data?.type || '').toLowerCase() !== 'image' || !data?.imgResult) {
     throw new Error('No image was returned for this file.');
   }
-  const previewUrl = String(data.imgResult || '');
+  const previewUrl = String(data.thumbnailUrl || data.imgResult || '');
   if (!previewUrl) throw new Error('No image was returned for this file.');
   return {previewUrl, openUrl:data.downloadUrl || previewUrl};
 }

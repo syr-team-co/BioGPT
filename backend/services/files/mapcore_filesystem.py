@@ -82,6 +82,32 @@ class ProjectFilesystem:
             os.fsync(parent)
         return self.manifest(relative, internal=True)[0]
 
+    @staticmethod
+    def file_identity(info):
+        return (info.st_dev, info.st_ino, info.st_mode, info.st_nlink,
+                info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+    def regular_digest(self, path, before, *, cached_digest=None):
+        """A digest hit skips only streaming, never no-follow, link or identity checks."""
+        if not stat.S_ISREG(before.st_mode):
+            raise ValueError("Select one regular file")
+        if before.st_nlink != 1:
+            raise ValueError("Hard-linked files require separate inspection")
+        expected = self.file_identity(before)
+        with self.parent_fd(path.relative_to(self.root).as_posix()) as parent:
+            fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        with os.fdopen(fd, "rb") as stream:
+            if self.file_identity(os.fstat(stream.fileno())) != expected:
+                raise ValueError("File changed during verification")
+            if cached_digest is None:
+                digest = hashlib.sha256()
+                for block in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(block)
+                cached_digest = digest.hexdigest()
+        if self.file_identity(path.lstat()) != expected:
+            raise ValueError("File changed during verification")
+        return cached_digest
+
     def manifest(self, relative, *, internal=False, controls=False):
         base = self.path(relative, internal=internal)
         rows = []
@@ -102,39 +128,13 @@ class ProjectFilesystem:
                 raise ValueError("Select at most 10000 entries per file change")
             row = {
                 "name": path.relative_to(base).as_posix(),
-                "directory": path.is_dir(),
+                "directory": stat.S_ISDIR(before.st_mode),
                 "inode": before.st_ino,
                 "device": before.st_dev,
                 "mtime_ns": before.st_mtime_ns,
             }
             if stat.S_ISREG(before.st_mode):
-                if before.st_nlink != 1:
-                    raise ValueError("Hard-linked files require separate inspection")
-                digest = hashlib.sha256()
-                with self.parent_fd(path.relative_to(self.root).as_posix()) as parent:
-                    fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=parent)
-                with os.fdopen(fd, "rb") as stream:
-                    opened = os.fstat(stream.fileno())
-                    if (opened.st_ino, opened.st_dev) != (before.st_ino, before.st_dev):
-                        raise ValueError("File changed during verification")
-                    for block in iter(lambda: stream.read(1024 * 1024), b""):
-                        digest.update(block)
-                after = path.lstat()
-                if (
-                    after.st_ino,
-                    after.st_dev,
-                    after.st_size,
-                    after.st_mtime_ns,
-                    after.st_ctime_ns,
-                ) != (
-                    before.st_ino,
-                    before.st_dev,
-                    before.st_size,
-                    before.st_mtime_ns,
-                    before.st_ctime_ns,
-                ):
-                    raise ValueError("File changed during verification")
-                row.update(bytes=before.st_size, sha256=digest.hexdigest())
+                row.update(bytes=before.st_size, sha256=self.regular_digest(path, before))
             rows.append(row)
             if row["directory"]:
                 for child in sorted(path.iterdir()):

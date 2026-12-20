@@ -4,7 +4,7 @@ import type { WorkerScopeRef } from '../BioLabTypes';
 
 interface UseExecutionSessionActionsOptions {
   toWorkerScopeRef: (workerLike: any) => WorkerScopeRef | null;
-  fetchWorkerExecutionSessionDetails: (workerLike: any) => Promise<any>;
+  fetchWorkerExecutionSessionDetails: (workerLike: any, actionId?: string) => Promise<any>;
   onSessionMissing?: (scopeKey: string) => void;
 }
 
@@ -13,7 +13,7 @@ interface UseExecutionSessionActionsResult {
   resetExecutionSessionActionState: () => void;
   refreshWorkerExecutionSession: (
     workerLike: any,
-    options?: { silent?: boolean },
+    options?: { silent?: boolean; actionId?: string },
   ) => Promise<any>;
 }
 
@@ -36,14 +36,14 @@ export function useExecutionSessionActions({
 
   const refreshWorkerExecutionSession = useCallback(async (
     workerLike: any,
-    options?: { silent?: boolean },
+    options?: { silent?: boolean; actionId?: string },
   ) => {
     const workerRef = toWorkerScopeRef(workerLike);
     if (!workerRef?.scopeKey) return null;
     const scopeKey = workerRef.scopeKey;
     setWorkerSessionActionLoading((prev) => ({ ...prev, [scopeKey]: 'refresh' }));
     try {
-      const data = await fetchWorkerExecutionSessionDetails(workerRef);
+      const data = await fetchWorkerExecutionSessionDetails(workerRef, options?.actionId);
       if (!data) {
         onSessionMissing?.(scopeKey);
         if (!options?.silent) message.info('This Specialist has no Action Session yet.');

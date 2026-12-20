@@ -75,14 +75,17 @@ function Project({ step }: Step) {
       <Target x={307} y={168} w={146}>survey.csv</Target>
     </>}
   </>;
-  return <>
-    <Label x={55} y={102}>Research Workspace</Label>
+  return step === 2 ? <>
+    <Label x={55} y={102}>Workspace</Label>
     <Box x={52} y={131} w={436} h={39} />
-    <Label x={68} y={156} muted>Study A</Label>
-    <Label x={55} y={215} muted>Project goal</Label>
-    <Label x={55} y={239}>Compare group totals</Label>
-    {step === 2 ? <Target x={52} y={132} w={220}>Choose a project   ▾</Target>
-      : <Target x={315} y={202} w={173}>Work on project</Target>}
+    <Target x={52} y={132} w={220}>Choose a project   ▾</Target>
+    <Label x={68} y={204}>Study A</Label>
+  </> : <>
+    <Target x={52} y={89} w={125}>‹ Projects</Target>
+    <Label x={199} y={114}>Study A</Label>
+    <Box x={52} y={144} w={436} h={112} fill="#f6f9fc" />
+    <Label x={160} y={183}>Plan a task with a Specialist</Label>
+    <Label x={201} y={223} muted>+ Add Specialist</Label>
   </>;
 }
 
@@ -119,7 +122,7 @@ function Run({ step }: Step) {
     <Label x={299} y={209} muted>Expected outputs</Label>
     <Label x={299} y={232}>totals.pdf</Label>
     {step === 2 && <Label x={174} y={222} muted>Edit</Label>}
-    <Target x={68} y={198} w={step === 2 ? 82 : 125}>{['', 'Details', 'Run', 'Continue'][step]}</Target>
+    <Target x={68} y={198} w={step === 2 ? 82 : 125}>{['', 'Double-click', 'Run', 'Continue'][step]}</Target>
   </>;
 }
 
@@ -142,19 +145,19 @@ function Results({ step }: Step) {
   </>;
   return <>
     <Label x={55} y={104}>Task details</Label>
-    <Label x={55} y={137} muted>Output</Label>
+    <Label x={55} y={137} muted>Results · All files</Label>
     <Box x={53} y={153} w={435} h={89} fill="#f6f9fc" />
     <Label x={70} y={181}>⌄  figures/</Label>
     <Label x={93} y={220}>totals.pdf</Label>
-    {step === 1 ? <Target x={69} y={159} w={125}>›  figures/</Target>
+    {step === 1 ? <Target x={326} y={81} w={162}>View results</Target>
       : <Target x={336} y={193} w={130}>⧉  Copy path</Target>}
   </>;
 }
 
 function Studio({ step }: Step) {
   return <>
-    <Label x={54} y={97}>{step === 3 ? 'Studio files' : 'Study A'}</Label>
-    <Label x={54} y={123} muted>{step === 3 ? 'studio/S001/' : 'Workspace: read-only'}</Label>
+    <Label x={54} y={97}>{step === 3 ? 'Edited' : 'Study A'}</Label>
+    <Label x={54} y={123} muted>{step === 3 ? 'totals_v2.pdf' : 'Original'}</Label>
     <Box x={52} y={143} w={205} h={43} />
     <Label x={70} y={170}>{step === 3 ? 'Original: totals.pdf' : 'totals.pdf'}</Label>
     <Chart x={302} y={105} refined={step === 3} />
@@ -162,7 +165,7 @@ function Studio({ step }: Step) {
       <Label x={304} y={87} muted>Use teal and gold.</Label>
       <Target x={52} y={209} w={99}>Send</Target>
     </> : <Target x={52} y={209} w={205}>
-      {['+  New figure edit', 'Open in Studio', '', 'totals_v2.pdf'][step]}
+      {['+  Open figure', 'Open in Studio', '', 'Download'][step]}
     </Target>}
   </>;
 }

@@ -1354,7 +1354,7 @@ class TaskCommands:
             lambda tx, operation: self._apply_proposal(tx, operation, action_id, proposal_id, actor),
         )
 
-    def session_view(self, session_id, *, selected_action_id="", selected_only=False):
+    def session_view(self, session_id, *, selected_action_id="", selected_only=False, receipt_cursor=None):
         with self.store.read_snapshot() as conn:
             self._live(conn)
             session = self.store._entity(conn, self.project_id, "execution_session", session_id)
@@ -1383,7 +1383,8 @@ class TaskCommands:
                 conn, self.project_id, {row["entity_id"]: row for row in selection}
             )
             details = [self._view(conn, row, cards=cards)[1] for row in selection]
-            attach_session_history(conn, self.project_id, details)
+            attach_session_history(conn, self.project_id, details,
+                                   receipt_cursor=receipt_cursor if selected_only else None)
             for action in details:
                 if isinstance(action.get("result_digest"), dict):
                     action["result_digest"].setdefault(

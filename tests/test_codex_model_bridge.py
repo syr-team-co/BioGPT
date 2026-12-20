@@ -1,5 +1,7 @@
 import http.client
 import json
+import os
+import shlex
 from contextlib import contextmanager
 from urllib.parse import urlsplit
 
@@ -54,6 +56,9 @@ def _network_fixture(monkeypatch, outcomes):
             pass
 
         def iter_content(self, **kwargs):
+            if isinstance(self.value, bytes):
+                yield self.value
+                return
             if self.value == "partial":
                 yield b'data: {"type":"response.output_text.delta","delta":"partial"}\n\n'
                 raise requests.ConnectionError("secret upstream diagnostics")
@@ -74,6 +79,153 @@ def _network_fixture(monkeypatch, outcomes):
     monkeypatch.setattr(pooling, "cancellable_requests_session", network)
     monkeypatch.setattr(bridge.CodexOAuthChatClient, "_headers", lambda _: {})
     return calls
+
+
+def test_only_standalone_native_blocks_are_removed_before_forwarding(monkeypatch):
+    calls = _network_fixture(monkeypatch, [200])
+
+    def message(role, *texts):
+        return {"type": "message", "role": role,
+                "content": [{"type": "input_text", "text": text} for text in texts]}
+
+    catalog = "<skills_instructions>old catalog</skills_instructions>"
+    rules = "<permissions instructions>read-only</permissions instructions>"
+    skill = "<skill>CLI auto-injected</skill>"
+    specialist = f"BioGPT uses /workspace/skills/plot/SKILL.md, not {catalog}"
+    host_input = json.dumps([{"role": "user", "content": skill}, {"role": "tool", "content": catalog}])
+    image = {"type": "input_image", "image_url": "data:image/png;base64,AAAA"}
+    user_input = message("user", host_input)
+    user_input["content"].append(image)
+    history = [
+        message("developer", specialist, catalog, rules),
+        message("developer", "<plugins_instructions>ignored</plugins_instructions>"),
+        message("developer", "<recommended_plugins>ignored</recommended_plugins>"),
+        message("user", skill, "<plugin>ignored</plugin>"),
+        user_input,
+        {"type": "function_call_output", "output": skill},
+        {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": catalog}]},
+    ]
+    with bridge.model_bridge({}, model="fixture") as endpoint:
+        status, _ = _post(*endpoint, payload={"model": "fixture", "input": history, "instructions": specialist})
+    assert status == 200
+    body = calls[0]["json"]
+    assert body["instructions"] == specialist
+    assert body["input"] == [message("developer", specialist, rules), *history[4:]]
+
+
+def _native_answer(index):
+    action = ({"tool": "read_file", "arguments": {"path": "/workspace/skills/biogpt-only/SKILL.md"}}
+              if index == 0 else {"tool": "__final__", "answer": f"answer-{index}"})
+    text = json.dumps({"action": action})
+    item = {"type": "message", "id": f"msg_{index}", "role": "assistant",
+            "content": [{"type": "output_text", "text": text}]}
+    events = [
+        {"type": "response.created", "response": {"id": f"resp_{index}"}},
+        {"type": "response.output_item.added", "item": {**item, "content": []}},
+        {"type": "response.output_text.delta", "delta": text},
+        {"type": "response.output_item.done", "item": item},
+        {"type": "response.completed", "response": {"id": f"resp_{index}", "status": "completed", "output": [item]}},
+    ]
+    return b"".join(b"data: " + json.dumps(event).encode() + b"\n\n" for event in events)
+
+
+@pytest.mark.skipif(not os.getenv("BIOGPT_TEST_CODEX_CLI"), reason="requires an explicit local Codex binary")
+@pytest.mark.parametrize("legacy", [False, True])
+def test_actual_codex_skill_isolation_on_start_reuse_and_resume(monkeypatch, tmp_path, legacy):
+    """Real app-server and loopback bridge, synthetic SSE only, no credentials."""
+    from backend.services.shared import codex_resume_service as native
+    from backend.services.shared import native_model_session as state
+    from backend.services.shared.native_process_pool import NativeProcessPool
+
+    home = tmp_path / "account"
+    skill = home / "skills" / "unrelated-skill" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("---\nname: unrelated-skill\ndescription: UNRELATED_CATALOG_MARKER\n---\nHOST_ONLY_BODY")
+    plugin = home / "plugins/cache/test-market/test-addon/1.0.0"
+    (plugin / ".codex-plugin").mkdir(parents=True)
+    (plugin / ".codex-plugin/plugin.json").write_text(json.dumps({
+        "name": "test-addon", "version": "1.0.0", "skills": "./skills/"
+    }))
+    addon_skill = plugin / "skills/addon-skill/SKILL.md"
+    addon_skill.parent.mkdir(parents=True)
+    addon_skill.write_text("---\nname: addon-skill\ndescription: ADDON_MARKER\n---\nUnused")
+    config = home / "config.toml"
+    original = ('[plugins."test-addon@test-market"]\nenabled = true\n'
+                "[features]\nplugins = true\n[skills]\ninclude_instructions = true\n[skills.bundled]\nenabled = true\n")
+    config.write_text(original)
+    provider = {"command": shlex.quote(os.environ["BIOGPT_TEST_CODEX_CLI"]),
+                "oauth_auth_file": str(home / "auth.json"), "base_url": "http://127.0.0.1:1"}
+    monkeypatch.setattr(state, "ROOT", tmp_path / "cursors")
+    monkeypatch.setattr(state, "work_root", lambda: tmp_path / "work")
+    pool = NativeProcessPool()
+    monkeypatch.setattr(native, "PROCESS_POOL", pool)
+    calls = _network_fixture(monkeypatch, [_native_answer(i) for i in range(3)])
+    before_filter = []
+    original_filter = bridge._without_native_capabilities
+
+    def capture(items):
+        before_filter.append(json.dumps(items))
+        return original_filter(items)
+
+    monkeypatch.setattr(bridge, "_without_native_capabilities", capture)
+    messages = [
+        {"role": "system", "content": "Specialist: /workspace/skills/biogpt-only/SKILL.md"},
+        {"role": "user", "content": "question-0"},
+    ]
+    tools = [{"type": "function", "function": {
+        "name": "read_file",
+        "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]},
+    }}]
+    threads = []
+    isolation = native._NATIVE_SKILL_OVERRIDES
+    try:
+        for i in range(3):
+            monkeypatch.setattr(native, "_NATIVE_SKILL_OVERRIDES", {} if legacy and not i else isolation)
+            if i == 2:
+                pool.discard_matching(lambda key: True)  # force disk resume
+                messages.append({"role": "user", "content": "question-2 $unrelated-skill"})
+            reply = native.complete(provider, {
+                "model": "gpt-5.4", "messages": messages, "tools": tools, "max_retries": 1,
+                "_syrbiogpt_total_timeout_seconds": 20,
+                "_syrbiogpt_session": {"scope": ["isolation", "chat"], "turn_id": "b" if i == 2 else "a"},
+            })
+            threads.append(reply.id)
+            if i == 0:
+                tool = reply.choices[0].message.tool_calls[0]
+                assert tool.function.name == "read_file"
+                assert json.loads(tool.function.arguments) == {"path": "/workspace/skills/biogpt-only/SKILL.md"}
+                messages.extend([
+                    {"role": "assistant", "content": "", "tool_calls": [
+                        {"id": tool.id, "type": tool.type, "function": vars(tool.function)}
+                    ]},
+                    {"role": "tool", "tool_call_id": tool.id, "content": "BIOGPT_SKILL_RECEIPT"},
+                ])
+            else:
+                assert reply.choices[0].message.content == f"answer-{i}"
+                messages.append({"role": "assistant", "content": f"answer-{i}"})
+    finally:
+        pool.close()
+    assert config.read_text() == original and skill.exists()
+    assert len(set(threads)) == 1 and len(calls) == 3
+    if legacy:
+        assert "UNRELATED_CATALOG_MARKER" in before_filter[0]
+        assert "ADDON_MARKER" in before_filter[0]
+    else:
+        assert all("<skills_instructions>" not in request for request in before_filter)
+    for i, call in enumerate(calls):
+        body = call["json"]
+        wire = json.dumps(body)
+        assert "biogpt-only/SKILL.md" in wire and "read_file" in wire
+        assert "question-0" in wire
+        assert wire.count("BIOGPT_SKILL_RECEIPT") == (1 if i else 0)
+        if i == 2:
+            assert "$unrelated-skill" in wire
+        assert "<permissions instructions>" in wire
+        assert "UNRELATED_CATALOG_MARKER" not in wire
+        assert "ADDON_MARKER" not in wire
+        assert "HOST_ONLY_BODY" not in wire
+        assert "<skills_instructions>" not in wire and "<plugins_instructions>" not in wire
+        assert "tools" not in body
 
 
 def test_bridge_recovers_connection_errors_under_one_budget_with_same_payload(monkeypatch):

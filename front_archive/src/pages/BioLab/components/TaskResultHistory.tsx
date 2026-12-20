@@ -26,10 +26,17 @@ export default function TaskResultHistory({ apiBaseUrl, projectPath, actionId, r
       const response = await fetch(`${apiBaseUrl}${TASK_FILES_API}/${encodeURIComponent(actionId)}/unit?${query}`);
       const result = await response.json();
       if (!response.ok || result.code !== 200) throw new Error(result.msg || 'Unable to read result history');
+      const page = result.data?.results;
+      const { references = [], skills = [] } = result.data?.run || {};
+      if (!Array.isArray(page?.file_changes) || page.file_changes.some((change: any) =>
+        !change || (change.file_changes != null && !Array.isArray(change.file_changes))) ||
+        !Array.isArray(references) || !Array.isArray(skills)) {
+        throw new Error('Incomplete result history. Your files are unchanged.');
+      }
       if (token === generation.current) {
-        setPages(old => offset ? [...old, result.data.results] : [result.data.results]);
-        setReferences(result.data.run?.references || []);
-        setSkills(result.data.run?.skills || []);
+        setPages(old => offset ? [...old, page] : [page]);
+        setReferences(references);
+        setSkills(skills);
       }
     } catch (e) { if (token === generation.current) setError(String(e)); }
     finally { if (token === generation.current) { setBusy(false); inFlight.current = false; } }
@@ -59,6 +66,6 @@ export default function TaskResultHistory({ apiBaseUrl, projectPath, actionId, r
     </ul> : <div style={{ color: '#64748b', marginTop: 4 }}>{emptyText('No planned Skill usage recorded for this run.')}</div>}</div>
     <TaskRunReferences references={references} emptyText={emptyText('No references recorded for this run.')} />
     {busy && <Spin size="small" />}
-    {error && <div role="alert">{error} <Button size="small" onClick={() => void load()}>Retry</Button></div>}
+    {error && <div role="alert">{error} <Button size="small" onClick={() => void load(next ?? 0)}>Retry</Button></div>}
   </>;
 }

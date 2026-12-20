@@ -227,7 +227,7 @@ interface UseProjectBootstrapArgs {
   setNodeTaskCells: React.Dispatch<React.SetStateAction<Record<string, ReactCell[]>>>;
   setWorkflowEventStreamAlive: (alive: boolean) => void;
   fetchLatestHybridGraph: (folder: string) => Promise<boolean>;
-  syncStatusesFromPlan: (plan: any) => void;
+  syncStatusesFromPlan: (plan: any) => boolean | void;
   shouldUseRuntimeOnlySource: () => boolean;
   scheduleRuntimeSync: (runId: number, opts?: { fetchArtifacts?: boolean; delayMs?: number }) => void;
   schedulePlanRuntimeRefresh: (folder: string, delayMs?: number) => void;
@@ -313,9 +313,12 @@ export const useProjectBootstrap = ({
     }
     lastInitRequestRef.current = { folder: currentFolder, ts: now };
     const requestTs = now;
+    const bootstrap = new AbortController();
+    const historyRequest = new AbortController();
+    let historyTimer: number | undefined;
     const recentlyReady = now - getRecentReadyCacheTs(currentFolder) < BIOLAB_READY_CACHE_TTL_MS;
     const isActiveRequest = () =>
-      !!lastInitRequestRef.current &&
+      !bootstrap.signal.aborted && !!lastInitRequestRef.current &&
       lastInitRequestRef.current.folder === currentFolder &&
       lastInitRequestRef.current.ts === requestTs;
 
@@ -425,30 +428,33 @@ export const useProjectBootstrap = ({
     const loadProjectData = async () => {
       try {
         if (!isActiveRequest()) return;
-        const [planRes, historyRes] = await Promise.all([
-          fetch(`${apiBaseUrl}/api/biolab/project-flow/plan?folder=${encodeURIComponent(currentFolder)}`),
-          fetch(`${apiBaseUrl}/api/biolab/history?folder=${encodeURIComponent(currentFolder)}`),
-        ]);
-
+        historyTimer = window.setTimeout(() => historyRequest.abort(), 20000);
+        const history = fetch(`${apiBaseUrl}/api/biolab/history?folder=${encodeURIComponent(currentFolder)}`, { signal: historyRequest.signal })
+          .then(response => response.json())
+          .catch(() => ({ code: 503, data: [] }))
+          .finally(() => window.clearTimeout(historyTimer));
+        const planRes = await fetch(`${apiBaseUrl}/api/biolab/project-flow/plan?folder=${encodeURIComponent(currentFolder)}&view=canvas`, { signal: bootstrap.signal });
         const planData = await planRes.json();
-        const historyData = await historyRes.json();
         if (!isActiveRequest()) return;
 
         if (planData.code === 200 && planData.data && Array.isArray(planData.data.nodes)) {
-          setCurrentPlan(planData.data);
+          if (syncStatusesFromPlan(planData.data) !== false) setCurrentPlan(planData.data);
           // Native MapCore runs do not emit legacy Socket.IO plan events.
           // Subscribe even with no chat history and with legacy SSE disabled.
           if (planData.data.authority === 'mapcore') {
             planSourceRef.current?.close();
-            const stream = new EventSource(`${apiBaseUrl}/api/biolab/project-flow/plan/stream?folder=${encodeURIComponent(currentFolder)}`);
+            // Render independently of chat history, socket and context readiness.
+            setIsInitializing(false);
+            const params = new URLSearchParams({ folder: currentFolder, view: 'canvas',
+              project_id: planData.data.project_id, since: String(planData.data.map_revision) });
+            const stream = new EventSource(`${apiBaseUrl}/api/biolab/project-flow/plan/stream?${params}`);
             planSourceRef.current = stream;
             stream.onmessage = event => {
               if (!isActiveRequest()) return;
               try {
                 const payload = JSON.parse(event.data);
                 if (payload.type === 'plan_update' && Array.isArray(payload.plan?.nodes)) {
-                  setCurrentPlan(payload.plan);
-                  syncStatusesFromPlan(payload.plan);
+                  if (syncStatusesFromPlan(payload.plan) !== false) setCurrentPlan(payload.plan);
                 } else if (payload.type === 'activity_update') {
                   setCurrentPlan((previous: any) => applyTaskActivityDelta(previous, payload.activity));
                 }
@@ -456,14 +462,13 @@ export const useProjectBootstrap = ({
             };
             // EventSource reconnects automatically after temporary network loss.
           }
-          // Fill node statuses from plan.json first (covers nodes from previous runs).
-          // fetchLatestHybridGraph will then override with live run state where available.
-          syncStatusesFromPlan(planData.data);
-          await fetchLatestHybridGraph(currentFolder);
+          if (planData.data.authority !== 'mapcore') await fetchLatestHybridGraph(currentFolder);
         } else {
           await fetchLatestHybridGraph(currentFolder);
         }
 
+        const historyData = await history;
+        if (!isActiveRequest()) return;
         if (historyData.code === 200 && historyData.data && historyData.data.length > 0) {
           if (enableSseFallback && planData.data?.authority !== 'mapcore') {
             if (planSourceRef.current) {
@@ -613,8 +618,8 @@ export const useProjectBootstrap = ({
             };
           }
 
-          setMessages(appendMissingPlanTerminalMessages(
-            historyData.data,
+          setMessages((pending) => appendMissingPlanTerminalMessages(
+            [...historyData.data, ...pending.filter(msg => !historyData.data.some((saved: any) => saved.id === msg.id))],
             planData?.data,
             createMessage,
             buildWorkerScopeKey,
@@ -658,8 +663,10 @@ export const useProjectBootstrap = ({
             });
             return merged;
           });
+        } else if (historyData.code !== 200) {
+          message.warning('Chat history could not be loaded. Reopen the project to retry. Your saved history has not changed.');
         } else {
-          setMessages(appendMissingPlanTerminalMessages([
+          setMessages((pending) => pending.length ? pending : appendMissingPlanTerminalMessages([
             {
               id: Date.now().toString(),
               role: 'boss',
@@ -684,7 +691,7 @@ export const useProjectBootstrap = ({
 
         socket.on('connect', () => {
           socket.emit('join', { room: currentFolder });
-          refreshPlanAndHybrid(currentFolder);
+          if (planData.data?.authority !== 'mapcore') refreshPlanAndHybrid(currentFolder);
           chatSocketReady = true;
           maybeFinishInit('Research Workspace is ready.');
         });
@@ -896,6 +903,7 @@ export const useProjectBootstrap = ({
         });
 
         socket.on('plan_update', (payload: any) => {
+          if (!isActiveRequest() || planData.data?.authority === 'mapcore') return;
           if (!payload?.plan || !Array.isArray(payload.plan.nodes) || payload.plan.nodes.length === 0) return;
           setCurrentPlan(payload.plan);
           // Always sync terminal statuses from plan.json immediately (plan.json is authoritative
@@ -922,6 +930,10 @@ export const useProjectBootstrap = ({
     loadProjectData();
 
     return () => {
+      if (isActiveRequest()) lastInitRequestRef.current = null;
+      bootstrap.abort();
+      historyRequest.abort();
+      window.clearTimeout(historyTimer);
       if (initSourceRef.current) initSourceRef.current.close();
       if (initWatchdogRef.current) {
         window.clearTimeout(initWatchdogRef.current);

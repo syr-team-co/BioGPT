@@ -279,14 +279,17 @@ def list_bundles():
             raise ValueError("Legacy adoption/scanning cannot mutate a MapCore project")
         rows = bound.store.list_entities(bound.project_id, entity_type="task", limit=100,
             offset=int(data.get("offset") or 0), include_deleted=True)
+        from backend.services.mapcore.read_models import CardSnapshot
         commands = bound.tasks()
         tasks = []
-        for row in rows["items"]:
-            with bound.store.read_snapshot() as conn:
-                state, action = commands._view(conn, row)
-            tasks.append({**state, 'deleted': row['deleted'],
-                'merged_into_action_id': row['payload'].get('merged_into_action_id'),
-                "action_version": action["version"], "action_status": action["status"]})
+        with bound.store.read_snapshot() as conn:
+            cards = CardSnapshot.load(conn, bound.project_id, {row["entity_id"]: row for row in rows["items"]},
+                                      include_deleted=True)
+            for row in rows["items"]:
+                state, action = commands._view(conn, row, cards=cards)
+                tasks.append({**state, 'deleted': row['deleted'],
+                    'merged_into_action_id': row['payload'].get('merged_into_action_id'),
+                    "action_version": action["version"], "action_status": action["status"]})
         return jsonify({"code": 200, "data": {"tasks": tasks, "authority": "mapcore", "next_offset": rows["next_offset"]}})
     # Explicit project-level opening is the migration boundary, never Chat GET.
     if data.get("adopt_legacy") == "1":

@@ -11,6 +11,8 @@
 !migrations/**
 !docs/
 !docs/**
+# README recordings are for repository readers, not the application images.
+docs/media/
 !app.py
 !app_config.py
 !init_db.py
@@ -28,6 +30,7 @@
 !Dockerfile.mapcore
 !docker-compose.yml
 !docker-compose.mapcore.yml
+!docker-compose.windows-folders.yml
 !start.sh
 !start.ps1
 !deploy.sh

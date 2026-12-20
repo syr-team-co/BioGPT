@@ -41,7 +41,8 @@ export default function TaskBundleManager({ apiBaseUrl, projectPath }: { apiBase
         if (nextSignature !== signature) {
           signature = nextSignature;
           setData(next);
-          taskBundleChanged();
+          // MapCore lists are read-only and already synchronized through the stream.
+          if (next.authority !== 'mapcore') taskBundleChanged();
         }
       } catch (e) { if (!disposed) setSyncError(String(e)); }
       finally {

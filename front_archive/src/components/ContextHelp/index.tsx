@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Button, Drawer, Input, Switch, message, type InputRef } from 'antd';
-import { AimOutlined, CopyOutlined, PlayCircleOutlined, QuestionCircleOutlined, SearchOutlined } from '@ant-design/icons';
+import { AimOutlined, CompassOutlined, CopyOutlined, PlayCircleOutlined, QuestionCircleOutlined, SearchOutlined } from '@ant-design/icons';
 import { lessons, type LessonId } from '../QuickTours/lessons';
 import { copyText } from '../../utils/copyText';
 import HoverHelp from './HoverHelp';
@@ -68,7 +68,7 @@ export default function ContextHelp({ page, onCanvas, lesson, showTour, touring 
   return <>
     <button className="bio-help-trigger" type="button" data-bio-help="nav.help"
       aria-label="Help" aria-haspopup="dialog" aria-expanded={open} aria-keyshortcuts="?" onClick={show}>
-      <QuestionCircleOutlined /><span>Help</span>
+      <QuestionCircleOutlined />
     </button>
     <HoverHelp enabled={enabled} suspended={open || touring} />
     <Drawer title="Help" width="min(420px, 100vw)" rootClassName="bio-help-panel"
@@ -98,6 +98,10 @@ export default function ContextHelp({ page, onCanvas, lesson, showTour, touring 
           <button type="button" className="bio-help-demo" onClick={() => closeThen(() => showTour(lesson))}>
             <PlayCircleOutlined /><span><small>Watch a quick tour</small>{lessons[lesson].title}</span>
           </button>
+          {area === 'canvas' && <button type="button" className="bio-help-demo" data-bio-help="canvas.guide"
+            onClick={() => closeThen(() => window.dispatchEvent(new Event('biogpt:workspace-guide')))}>
+            <CompassOutlined /><span><small>Workspace guide</small>Find the next step for a task</span>
+          </button>}
           {(area === 'canvas' || area === 'workspace') && <details className="bio-help-example">
             <summary>What should I ask my Specialist?</summary>
             <p>{prompt}</p>

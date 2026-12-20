@@ -17,6 +17,13 @@ const screenshot = async (page, name) => {
 async function setup(options) {
   const page = await browser.newPage({ reducedMotion: 'reduce', serviceWorkers: 'block', ...options });
   await page.routeWebSocket('**/*', () => {});
+  await page.addInitScript(() => {
+    window.EventSource = class {
+      addEventListener() {}
+      removeEventListener() {}
+      close() {}
+    };
+  });
   page.setDefaultTimeout(4400);
   page.on('pageerror', error => { failures.push(error.message); console.error(error.message.slice(0,250)); });
   await page.route('**/*', route => {
@@ -25,12 +32,13 @@ async function setup(options) {
     if (url.origin !== origin) return route.abort();
     if (url.pathname.startsWith('/api/')) {
       if (req.method() !== 'GET') writes.push([req.method(),url.pathname]);
+      if (url.pathname === '/api/studio/projects') return route.fulfill({json:[]});
       const data = url.pathname === '/api/files'
         ? { files: [{path:'/app/files/Demo',name:'Demo',isFile:false}] }
         : url.pathname === '/api/settings/models' ? {models:[],providers:{},default_route:{}}
         : url.pathname === '/api/projects/workspace'
         ? { authority: 'mapcore', project:{name:'Demo'}, recent_outcomes: [], in_progress: [], needs_your_decision: [] }
-        : ['/api/settings/model-providers/catalog','/api/specialist/profiles','/api/studio/projects'].includes(url.pathname) ? [] : {};
+        : ['/api/settings/model-providers/catalog','/api/specialist/profiles'].includes(url.pathname) ? [] : {};
       return route.fulfill({json:{code:200,data}});
     }
     const local = path.resolve(root, url.pathname.startsWith('/assets/') ? '.' + url.pathname : 'index.html');
@@ -112,6 +120,7 @@ try {
   await p.reload();
   await mark('workspace.picker').click();
   await p.getByText('Demo',{exact:true}).first().click();
+  await mark('workspace.back').click();
   await showTip('workspace.open', /does not start/);
   await mark('workspace.edit').click();
   await p.getByText('Project definition',{exact:true}).waitFor();

@@ -183,6 +183,7 @@ const ProjectWorkspace: React.FC<WorkspaceProps> = ({ visible, advancedMode, set
     return current ? [{ label: projectNameFromPath(current), value: current }] : [];
   });
   const [projectsLoading, setProjectsLoading] = useState(false);
+  const [windowsPicker, setWindowsPicker] = useState(false);
   const [workspace, setWorkspace] = useState<ProjectWorkspaceData | null>(null);
   const [loading, setLoading] = useState(() => Boolean(projectPath));
   const [actionKey, setActionKey] = useState('');
@@ -196,6 +197,8 @@ const ProjectWorkspace: React.FC<WorkspaceProps> = ({ visible, advancedMode, set
   const pickerRequest = useRef<AbortController>();
   const workspaceRequest = useRef<AbortController>();
   const selectedPath = useRef(projectPath);
+  const openOnLoad = useRef('');
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const loadProjects = useCallback(async () => {
     pickerRequest.current?.abort();
@@ -220,6 +223,8 @@ const ProjectWorkspace: React.FC<WorkspaceProps> = ({ visible, advancedMode, set
         .sort((left: ProjectOption, right: ProjectOption) =>
           left.label.localeCompare(right.label, undefined, { sensitivity: 'base' }),
         );
+      setWindowsPicker(payload?.data?.windows_folder_picker === true &&
+        ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname));
       setProjectOptions(options);
     } catch (error) {
       if (!signal.aborted) message.error(error instanceof Error ? error.message : 'Failed to load projects.');
@@ -248,6 +253,10 @@ const ProjectWorkspace: React.FC<WorkspaceProps> = ({ visible, advancedMode, set
       ).then(parseResponse);
       if (signal.aborted) return;
       setWorkspace(payload?.data || null);
+      if (payload?.data && openOnLoad.current === path) {
+        openOnLoad.current = '';
+        setAdvancedMode(true);
+      }
       writeProjectWorkspaceFolder(path);
     } catch (error) {
       if (signal.aborted) return;
@@ -256,7 +265,7 @@ const ProjectWorkspace: React.FC<WorkspaceProps> = ({ visible, advancedMode, set
     } finally {
       if (!signal.aborted) setLoading(false);
     }
-  }, [projectPath]);
+  }, [projectPath, setAdvancedMode]);
 
   useEffect(() => {
     void loadProjects();
@@ -269,7 +278,7 @@ const ProjectWorkspace: React.FC<WorkspaceProps> = ({ visible, advancedMode, set
   }, [refresh]);
 
   useEffect(() => {
-    if (!advancedMode || !visible) return;
+    if (!advancedMode || !visible || !settingsOpen) return;
     let timer: number | undefined;
     let pending: AbortController | undefined;
     const loadSystemResources = async () => {
@@ -303,10 +312,14 @@ const ProjectWorkspace: React.FC<WorkspaceProps> = ({ visible, advancedMode, set
       document.removeEventListener('visibilitychange', sync);
       stop();
     };
-  }, [advancedMode, visible]);
+  }, [advancedMode, visible, settingsOpen]);
 
   const chooseProject = (path: string) => {
-    if (path === selectedPath.current) return;
+    if (path === selectedPath.current) {
+      if (workspace) setAdvancedMode(true);
+      return;
+    }
+    openOnLoad.current = path;
     selectedPath.current = path;
     workspaceRequest.current?.abort();
     setWorkspace(null);
@@ -314,6 +327,56 @@ const ProjectWorkspace: React.FC<WorkspaceProps> = ({ visible, advancedMode, set
     setAdvancedMode(false);
     setProjectPath(path);
     writeProjectWorkspaceFolder(path);
+  };
+
+  const windowsRequest = useRef<AbortController>();
+  const [openingFolder, setOpeningFolder] = useState(false);
+  useEffect(() => {
+    if (!visible || advancedMode) windowsRequest.current?.abort();
+    return () => windowsRequest.current?.abort();
+  }, [visible, advancedMode, projectPath]);
+
+  const openWindowsFolder = async () => {
+    if (windowsRequest.current || !windowsPicker) return;
+    const start = selectedPath.current;
+    const controller = new AbortController();
+    windowsRequest.current = controller;
+    const { signal } = controller;
+    const timeout = window.setTimeout(() => controller.abort('expired'), 300000);
+    const url = API_BASE_URL + '/api/files/windows-folder';
+    setOpeningFolder(true);
+    const close = message.loading('Choose a folder in the Windows dialog…', 0);
+    try {
+      const ticket = await fetch(url, {
+        method: 'POST', headers: { 'X-BioGPT-Picker': 'native' }, signal,
+      }).then(parseResponse);
+      const id = ticket?.data?.id;
+      if (!/^[0-9a-f]{48}$/.test(id || '')) throw new Error('Could not start the Windows picker.');
+      while (!signal.aborted) {
+        await new Promise(resolve => window.setTimeout(resolve, 750));
+        const response = await fetch(url + '/' + id, { signal, cache: 'no-store' }).then(parseResponse);
+        if (signal.aborted || selectedPath.current !== start) return;
+        const { status, path, name } = response?.data || {};
+        if (status === 'pending') continue;
+        if (status === 'cancelled') return;
+        if (status !== 'ready' || !name || !path) throw new Error('Folder connection not verified.');
+        setProjectOptions(rows => rows.some(item => item.value === path) ? rows : [{ label: name, value: path }, ...rows]);
+        message.success('Connected read-only as raw/. Results are saved separately.');
+        if (path === start && !workspace) {
+          openOnLoad.current = path;
+          void refresh();
+        } else chooseProject(path);
+        return;
+      }
+    } catch (error) {
+      if (signal.reason === 'expired') message.warning('Folder selection timed out. Try again.');
+      else if (!signal.aborted) message.error(error instanceof Error ? error.message : 'Unable to connect this folder.');
+    } finally {
+      window.clearTimeout(timeout);
+      close();
+      windowsRequest.current = undefined;
+      setOpeningFolder(false);
+    }
   };
 
   const openEditor = () => {
@@ -408,31 +471,28 @@ const ProjectWorkspace: React.FC<WorkspaceProps> = ({ visible, advancedMode, set
   if (advancedMode) {
     return (
       <div className="project-workspace-advanced">
-        <div className="project-workspace-advanced-bar">
-          <Space size={10}>
-            <Button data-bio-help="workspace.back" onClick={() => setAdvancedMode(false)}>Back</Button>
-            <Typography.Text strong>{workspace?.project.name || 'Project'}</Typography.Text>
-            <div className="project-resource-meters" aria-label="Available system resources">
-              <Tooltip
-                title={`CPU available · ${systemResources?.cpu?.logical_cores || 0} logical cores visible to the runtime`}
-              >
-                <span className="project-resource-meter" aria-label="CPU available">
-                  <DashboardOutlined />
-                  <span>{systemResources?.available ? `${Math.round(Number(systemResources.cpu?.available_percent || 0))}%` : '—'}</span>
-                </span>
-              </Tooltip>
-              <Tooltip title="Memory available to the Docker/WSL runtime">
-                <span className="project-resource-meter" aria-label="Memory available">
-                  <DatabaseOutlined />
-                  <span>{systemResources?.available ? formatAvailableMemory(systemResources.memory?.available_bytes) : '—'}</span>
-                </span>
-              </Tooltip>
-            </div>
-          </Space>
-        </div>
         <div className="project-workspace-advanced-body">
           <React.Suspense fallback={<div className="project-workspace-loading"><Spin size="large" /></div>}>
-            <BioLabPage />
+            <BioLabPage authority={workspace?.authority}
+              projectName={workspace?.project.name || projectNameFromPath(projectPath)}
+              onOverview={() => { setSettingsOpen(false); setAdvancedMode(false); void refresh(); }}
+              onSettingsOpen={setSettingsOpen}
+              resources={<div className="project-resource-meters" aria-label="Available system resources">
+                  <Tooltip
+                    title={`CPU available · ${systemResources?.cpu?.logical_cores || 0} logical cores visible to the runtime`}
+                  >
+                    <span className="project-resource-meter" aria-label="CPU available">
+                      <DashboardOutlined />
+                      <span>{systemResources?.available ? `${Math.round(Number(systemResources.cpu?.available_percent || 0))}%` : '—'}</span>
+                    </span>
+                  </Tooltip>
+                  <Tooltip title="Memory available to the Docker/WSL runtime">
+                    <span className="project-resource-meter" aria-label="Memory available">
+                      <DatabaseOutlined />
+                      <span>{systemResources?.available ? formatAvailableMemory(systemResources.memory?.available_bytes) : '—'}</span>
+                    </span>
+                  </Tooltip>
+                </div>} />
           </React.Suspense>
         </div>
       </div>
@@ -445,7 +505,7 @@ const ProjectWorkspace: React.FC<WorkspaceProps> = ({ visible, advancedMode, set
         <div>
           <Typography.Title level={2} style={{ margin: 0 }}>Research Workspace</Typography.Title>
           <Typography.Text type="secondary">{projectPath
-            ? 'Review the project here. Open the canvas to work with your team.'
+            ? 'Choose a project to open its workspace, or review the overview below.'
             : 'Choose a project to continue, or start with the steps below.'}</Typography.Text>
         </div>
         <Space wrap>
@@ -453,9 +513,10 @@ const ProjectWorkspace: React.FC<WorkspaceProps> = ({ visible, advancedMode, set
             data-bio-help="workspace.picker"
             className="project-picker"
             value={projectPath || undefined}
-            placeholder="Choose a project"
+            placeholder={windowsPicker ? 'Choose a project or open a folder' : 'Choose a project'}
             options={projectOptions}
-            loading={projectsLoading}
+            loading={projectsLoading || openingFolder}
+            openWindowsFolder={windowsPicker ? openWindowsFolder : undefined}
             onChange={chooseProject}
           />
           <Button
@@ -468,7 +529,7 @@ const ProjectWorkspace: React.FC<WorkspaceProps> = ({ visible, advancedMode, set
             }}
           >Refresh</Button>
           <Button data-bio-help={workspace ? 'workspace.open' : 'workspace.chooseFirst'} type="primary"
-            icon={<ExperimentOutlined />} disabled={!workspace} onClick={() => setAdvancedMode(true)}>Work on project</Button>
+            icon={<ExperimentOutlined />} disabled={!workspace} onClick={() => setAdvancedMode(true)}>Open workspace</Button>
         </Space>
       </div>
 
@@ -487,13 +548,16 @@ const ProjectWorkspace: React.FC<WorkspaceProps> = ({ visible, advancedMode, set
             <li>
               <FolderOpenOutlined />
               <div><h3>Add your data</h3>
-                <p>In Files, create a top-level folder and drop files onto it. Each project has its own folder.</p></div>
-              <Link data-bio-help="workspace.files" to="/artifacts">Open Files <ArrowRightOutlined /></Link>
+                <p>{windowsPicker ? 'Use data in place, read-only. BioGPT saves results separately.'
+                  : 'In Files, create a top-level folder and drop files onto it. Each project has its own folder.'}</p></div>
+              {windowsPicker ? <button type="button" data-bio-help="workspace.windows"
+                disabled={openingFolder} onClick={openWindowsFolder}>Open Windows folder <ArrowRightOutlined /></button>
+                : <Link data-bio-help="workspace.files" to="/artifacts">Open Files <ArrowRightOutlined /></Link>}
             </li>
             <li>
               <NodeIndexOutlined />
               <div><h3>Meet your team</h3>
-                <p>Select your folder above and choose <b>Work on project</b>. Add a Specialist and ask for a task plan in Chat.</p></div>
+                <p>Select your folder above to open the canvas. Add a Specialist and ask for a task plan.</p></div>
               <button type="button" onClick={() => showTour('project')}><PlayCircleOutlined /> Project tour</button>
             </li>
           </ol>

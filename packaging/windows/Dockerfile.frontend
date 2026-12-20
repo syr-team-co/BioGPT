@@ -1,0 +1,8 @@
+# Precompiled UI plus the bundled same-origin WebSocket/API proxy.
+FROM node:20-alpine
+WORKDIR /app
+ENV NODE_ENV=production PORT=80 BACKEND_TARGET=http://backend:5000
+COPY dist/ ./dist/
+COPY server.mjs ./server.mjs
+EXPOSE 80
+CMD ["node", "server.mjs"]

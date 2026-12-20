@@ -653,6 +653,12 @@ class ContainerManager:
                 log_warning("[Container] Failed to inspect target image:", image_to_use, e)
             return None
         host_project_root, host_project_data_dir = resolve_project_data_dir(host_work_dir)
+        from backend.services.files.windows_folders import guard_runtime
+        try:
+            guard_runtime(host_project_root)
+        except ValueError as exc:
+            cls._set_worker_start_error(str(exc))
+            return None
         abs_project_root_dir = _translate_to_host_path(host_project_root)
         abs_project_data_dir = _translate_to_host_path(host_project_data_dir)
         requested_workspace_dir = str(workspace_host_dir or "").strip() or _worker_workspace_dir(worker_db_id)

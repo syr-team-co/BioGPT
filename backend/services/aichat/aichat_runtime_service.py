@@ -156,6 +156,12 @@ def start_session_runtime(
     image_ref, image_id, image_resolution = image_info
 
     project_root, project_data_dir = resolve_project_data_dir(host_work_dir)
+    from backend.services.files.windows_folders import guard_runtime
+    try:
+        guard_runtime(project_root)
+    except ValueError as exc:
+        ContainerManager._set_worker_start_error(str(exc))
+        return None
     abs_project_root = container_runtime._translate_to_host_path(os.path.abspath(project_root))
     abs_project_data_dir = container_runtime._translate_to_host_path(os.path.abspath(project_data_dir))
     abs_workspace_dir = container_runtime._translate_to_host_path(os.path.abspath(_session_workspace_dir(chat_id, worker_context)))

@@ -1,4 +1,5 @@
 import copy
+import gzip
 import json
 from pathlib import Path
 
@@ -136,3 +137,34 @@ def test_response_boundary_translates_task_json_but_not_audit_or_chat(tmp_path, 
     assert client.get('/chat', query_string=query).json['summary'] == SOURCE
     assert client.get('/stream', query_string=query).data == b'data: original\n\n'
     assert body == {'summary': SOURCE}
+
+
+@pytest.mark.parametrize('view', ['canvas', 'card'])
+@pytest.mark.parametrize('localized', [False, True])
+def test_project_flow_compresses_after_display_summary(tmp_path, monkeypatch, view, localized):
+    from backend.routes import file_routes, project_flow_routes
+    from backend.services.mapcore import binding, views
+
+    if localized:
+        write_catalog(tmp_path)
+    body = {'summary': SOURCE, 'plan': {'summary': SOURCE}, 'title': 'a' * 2500}
+    monkeypatch.setattr(binding, 'resolve', lambda folder: object())
+    monkeypatch.setattr(views, 'project_flow', lambda *a, **kw: body)
+    monkeypatch.setattr(file_routes, '_project_tree_target', lambda project: (tmp_path, tmp_path))
+    app = Flask(__name__)
+    app.testing = True
+    app.register_blueprint(project_flow_routes.project_flow_bp)
+    service.install_task_summary_display(app)
+    client = app.test_client()
+    query = {'folder': str(tmp_path), 'view': view, 'action_id': 'fixture'}
+    url = '/api/biolab/project-flow/plan'
+    packed = client.get(url, query_string=query, headers={'Accept-Encoding': 'gzip'})
+    assert packed.status_code == 200
+    assert packed.headers['Content-Encoding'] == 'gzip'
+    assert 'Accept-Encoding' in packed.vary
+    assert packed.cache_control.no_store
+    plain = client.get(url, query_string=query, headers={'Accept-Encoding': 'gzip;q=0'})
+    assert 'Content-Encoding' not in plain.headers
+    assert json.loads(gzip.decompress(packed.data)) == plain.json
+    assert plain.json['data'] == {**body, 'summary': ENGLISH if localized else SOURCE}
+    assert body['summary'] == SOURCE and body['plan']['summary'] == SOURCE

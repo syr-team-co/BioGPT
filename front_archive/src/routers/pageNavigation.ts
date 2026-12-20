@@ -1,12 +1,12 @@
 // Public page names and URLs. API paths, persisted project IDs and chat keys stay unchanged.
 export const RESEARCH_WORKSPACE = {
-  title: 'Research Workspace', label: 'Workerspace', path: '/workerspace',
+  title: 'Research Workspace', label: 'Workspace', path: '/workerspace',
 } as const;
 export const TASK_STUDIO = {
   title: 'Task Studio', label: 'Studio', path: '/studio',
 } as const;
 export const SPECIALIST_HUB = {
-  title: 'Specialist Hub', label: 'Specialist Hub', path: '/specialists',
+  title: 'Specialist Hub', label: 'Specialists', path: '/specialists',
 } as const;
 
 const ROUTE_PATHS = [RESEARCH_WORKSPACE.path, TASK_STUDIO.path, '/specialists', '/runtime', '/automation', '/artifacts', '/settings', '/error'];

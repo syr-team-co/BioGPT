@@ -4,6 +4,18 @@
 数据库或 Specialist 镜像。请在新部署中配置自己的模型连接及运行环境。
 非商业研究使用和修改须遵守根目录 LICENSE；商业使用须事先取得书面许可。
 
+## 桌面预发布版（仅供测试）
+
+[Windows 和 macOS 安装包及 SHA-256](https://github.com/syr-team-co/BioGPT/releases/tag/v0.1.2-desktop.1)。两个安装包均未正式签名，macOS 包未经 Apple 公证和 Mac 真机验证，Windows 全新电脑的完整安装流程也尚未验证。若系统拦截，请勿绕过安全提示，可参考下方源码部署方式。
+
+**Windows 图形安装版（测试包）**：有 `BioGPT-Setup.exe` 的用户可直接双击安装，
+之后通过桌面的 **BioGPT** 图标启动。首次部署需要网络；已在运行的旧部署可只关联快捷方式。
+请参阅 [Windows 安装与打包说明](packaging/windows/README.md)。下文为源码部署流程。
+
+**macOS 图形安装版（测试包）**：解压 `BioGPT-macOS.zip`，打开 `BioGPT.app`。
+安装器单独适配 Apple 芯片和 Intel，并保留 Docker Desktop。首次使用需要联网并确认 Docker 条款。
+详见 [Mac 安装与验证](packaging/macos/README.md)。这与下方直接从源码运行的 Dockerfile 不同。
+
 ## 前提
 
 - 已安装并启动 Docker Engine / Docker Desktop，使用 Linux containers，且有 Docker Compose。
@@ -77,6 +89,27 @@ bash start.sh
 模型不必部署前就配置。进入 **Settings → AI Models**，添加 API Key 或完成 Codex/Claude 登录，
 验证通过后设置默认模型。部署程序不会代替用户完成登录，也不会自动切换已有默认模型。
 应用服务健康不代表模型已授权，或所有 Specialist 的科学分析依赖都已安装。
+
+## Windows 原位读取数据（WSL2 本机 Docker）
+
+在 Windows 本机浏览器访问 `http://localhost:3000/workerspace`，展开项目列表，选择
+**Open Windows folder…**。在原生窗口中选择一个本地数据文件夹，点击 **Open read-only**。
+无需上传、复制或为每个文件夹重启服务。取消不会建项目。仅选择允许本机 BioGPT 实例和其用户
+读取的数据；这不是用户之间的访问隔离，也不会限制你在资源管理器中自行修改源文件。
+
+- 选中的内容显示为项目下的 `raw/`，例如 Windows 的 `D:\study\counts.csv` 对应
+  Specialist 的 `/workspace/project_data/raw/counts.csv`。分析结果在项目的 `outputs/`，
+  Studio 改图在 `studio/`。它们及任务元数据都保存在安装目录的 `files/` 下，原目录不写入。
+- 同一路径重开复用项目，同名不同路径分开。授权按当前 Windows 用户和安装位置加密保存在
+  `instance/windows-picker/approvals/`，不向网页返回原盘路径。WSL 重启后使用同一用户运行
+  `bash start.sh` 重新连接。原目录移走或身份不一致时不会自动改绑，已有结果不删除。
+- 需要项目安装在 Windows 盘、WSL2 现代内核、发行版内的 Docker Engine、Python 3 和 Windows
+  PowerShell 互操作。启动器用 WSL root 在本安装的 `files/` 建立单向挂载传播点，动态加入
+  只读绑定；未授予应用容器额外挂载权限。只支持本地固定盘的普通数据目录，不支持映射盘、
+  快捷方式、系统目录、安装目录及其祖先。不要把密钥或其他无关数据放在所选目录中。
+- 普通 Linux、远程浏览器和 Docker Desktop 独立虚拟机继续使用原项目选择方式。
+  如需关闭新增入口，可在无任务时用 `BIOGPT_WINDOWS_FOLDERS=0 bash start.sh`；
+  此开关不撤销已经批准并挂载的文件夹。
 
 ## 升级
 

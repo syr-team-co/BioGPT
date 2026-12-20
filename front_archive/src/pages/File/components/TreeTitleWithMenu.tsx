@@ -32,6 +32,7 @@ interface ITreeTitleWithMenuProps {
   refreshFileList: () => Promise<void> | void;
   refreshContents: () => Promise<void>;
   failed: boolean;
+  protectRoot?: boolean;
   handleDropUpload?: (files: File[], targetPath: string) => Promise<void> | void;
 }
 
@@ -44,6 +45,7 @@ const TreeTitleWithMenu = ({
   refreshFileList,
   refreshContents,
   failed,
+  protectRoot,
   handleDropUpload,
 }: ITreeTitleWithMenuProps) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -159,7 +161,7 @@ const TreeTitleWithMenu = ({
         <span className="file-tree-node__actions" title="" onClick={(e) => e.stopPropagation()}>
           <Button data-bio-help="files.refreshFolder" type="text" size="small" className="file-tree-action-btn" aria-label="Refresh folder"
             icon={<ReloadOutlined />} onClick={refreshContents} />
-          <RenameEntryButton path={nodePath} name={nodeTitle} onChanged={refreshFileList} />
+          {!protectRoot && <RenameEntryButton path={nodePath} name={nodeTitle} onChanged={refreshFileList} />}
           <Button
             data-bio-help="files.uploadHere" aria-label="Upload files to this folder"
             className="file-tree-action-btn"
@@ -176,14 +178,14 @@ const TreeTitleWithMenu = ({
             size="small"
             onClick={() => handlePressIcons(IconType.NEW_FOLDER)}
           />
-          <Button
+          {!protectRoot && <Button
             data-bio-help="files.deleteFolder" aria-label="Delete folder"
             className="file-tree-action-btn danger"
             icon={<DeleteOutlined />}
             type="text"
             size="small"
             onClick={() => handlePressIcons(IconType.DELETE)}
-          />
+          />}
         </span>
       </div>
 

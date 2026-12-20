@@ -25,6 +25,13 @@ const updated = applyTaskActivityDelta(graph, {r2:{run_id:'r2'}});
 assert.equal(updated.edges, graph.edges);
 assert.deepEqual(updated.nodes[0].activity, {run_id:'r2'});
 assert.equal(applyTaskActivityDelta(updated, {r2:{run_id:'r2'}}), updated, 'No needless graph rerender');
+const receipt = {call_id:'c2',sequence:2,tool:'inspect_files',status:'completed'};
+const finished = applyTaskActivityDelta(updated, {r2:{run_id:'r2',latest_call:receipt}});
+for (const late of [undefined, {...receipt,sequence:1}, {...receipt,status:'running'}]) {
+  assert.equal(applyTaskActivityDelta(finished, {r2:{run_id:'r2',latest_call:late}}), finished, 'A late update must not roll back progress');
+}
+assert.equal(taskActivityCalls({...action, execution_run_id:'r2', tool_calls:[{...receipt,args:{},status:'running'}],
+  activity:finished.nodes[0].activity}).latest?.status,'completed');
 assert.match(taskResultSummary({...action, result_digest:{direct_answer:'Reached the step limit for this turn; tell me how to continue.'}}), /No result explanation/);
 assert.equal(taskStartIssue(action), '', 'MapCore must use a fresh start-preview, not a removed legacy action_hash');
 assert.equal(action.planned_skills?.[0].display_name, 'manuscript');

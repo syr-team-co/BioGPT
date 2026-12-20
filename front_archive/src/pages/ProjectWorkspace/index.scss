@@ -10,8 +10,7 @@
 }
 
 .project-workspace-topbar,
-.project-hero-main,
-.project-workspace-advanced-bar {
+.project-hero-main {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -59,7 +58,7 @@
   }
   li {
     display: grid;
-    grid-template-columns: auto 1fr 158px;
+    grid-template-columns: auto minmax(0, 1fr) 202px;
     align-items: center;
     padding: 22px 0;
     gap: 18px;
@@ -153,13 +152,6 @@
   background: #f8fafc;
 }
 
-.project-workspace-advanced-bar {
-  flex: 0 0 auto;
-  min-height: 48px;
-  padding: 6px 16px;
-  border-bottom: 1px solid #e2e8f0;
-  background: #ffffff;
-}
 
 .project-resource-meters {
   display: inline-flex;

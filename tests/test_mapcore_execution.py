@@ -195,6 +195,33 @@ def test_focused_get_preserves_session_without_exposing_sibling_traces(commands,
     assert commands.store.project("p1")["head_seq"] == head
 
 
+def test_selected_receipts_skip_only_terminal_prefix_of_same_run(commands, runtime):
+    from types import SimpleNamespace
+    from backend.routes.mapcore_live_adapter import actions
+
+    live = launched(commands, runtime)
+    bound = SimpleNamespace(project_id="p1", store=commands.store, tasks=lambda: commands)
+
+    def read(**overrides):
+        params = dict(worker_id=1, view="selected", action_id=live["action_id"],
+                      known_run_id=live["execution_run_id"], after_sequence="1", after_call_id="call1")
+        return actions(bound, {**params, **overrides}, None)["execution_session"]["current_action"]
+
+    tool(runtime, live, "started")
+    assert read()["tool_calls"][0]["status"] == "running"
+    tool(runtime, live, "completed", result="old receipt", exit_code=0)
+    assert read()["tool_calls"] == []
+    tool(runtime, live, "started", call_id="call2")
+    delta = read()
+    assert delta["tool_call_count"] == 2 and delta["tool_calls_after"] == 1
+    assert [c["status"] for c in delta["tool_calls"]] == ["running"]
+    tool(runtime, live, "completed", call_id="call2", result="new", exit_code=0)
+    assert [c["result"] for c in read()["tool_calls"]] == ["new"]
+    for wrong in (dict(after_call_id="unknown"), dict(known_run_id="another"),
+                  dict(after_sequence="not-int"), dict(after_sequence="-1")):
+        assert [c["result"] for c in read(**wrong)["tool_calls"]] == ["old receipt", "new"]
+
+
 def test_session_queries_do_not_scale_per_sibling(commands, runtime):
     from sqlalchemy import event
 

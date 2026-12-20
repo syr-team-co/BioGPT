@@ -31,13 +31,16 @@ import { useTaskUpdate } from './TaskUpdatesProvider';
 import { TaskProposalReviewButton } from './TaskRunToolbar';
 import { canRejectTaskPlan, taskCardState } from '../TaskCardPresentation';
 import { normalizeExecutionSessionAction } from '../BioLabRuntimeUtils';
-import TaskPhaseContent from './TaskPhaseContent';
+import CanvasTaskDetails from './CanvasTaskDetails';
+import { saveView, workspaceView } from '../WorkspaceView';
 import TaskRunningIndicator from './TaskRunningIndicator';
+import TaskProgress from './TaskProgress';
 import TaskDependencyEdge from './TaskDependencyEdge';
 import { taskDependencyEdges } from '../TaskDependencyFocus';
 import { createTaskLayoutCache, layoutTaskGraph, rememberTaskPositions, refreshTaskNodes } from '../TaskGraphInteraction';
 import {
   Button,
+  Drawer,
   Dropdown,
   Popconfirm,
   Popover,
@@ -87,6 +90,10 @@ export interface PlanGraphWorkerRecommendation {
 }
 
 export interface PlanGraphNodeLike {
+  project_id?: string;
+  card_revision?: number;
+  control_version?: number;
+  activity?: import('../BioLabTypes').ExecutionSessionAction['activity'];
   authority?: 'mapcore';
   output_dir?: string;
   task_root_dir?: string;
@@ -297,7 +304,12 @@ function getDensityConfig(density: "full" | "compact" | "mini"): DensityConfig {
 }
 
 const NODE_W = 284;
-const NODE_H: Record<string, number> = { full: 420, compact: 390, mini: 150 };
+// Reserve room for wrapping controls, the live tool line and retained-result badges.
+const NODE_H: Record<string, number> = { full: 222, compact: 216, mini: 222 };
+const LEGACY_HEIGHT = { full: 420, compact: 390, mini: 190 };
+function graphHeight(nodes: PlanGraphNodeLike[], density: 'full' | 'compact' | 'mini') {
+  return nodes.every(node => node.type === 'execution_action') ? NODE_H[density] : LEGACY_HEIGHT[density];
+}
 
 // ── Status normalisation ──────────────────────────────────────────────────────
 
@@ -370,7 +382,7 @@ function buildDagreLayout(
     marginx: 24,
     marginy: 24,
   });
-  const h = NODE_H[density];
+  const h = graphHeight(planNodes, density);
   planNodes.forEach((n) => g.setNode(n.id, { width: NODE_W, height: h }));
   edges.forEach((e) => {
     try {
@@ -399,6 +411,7 @@ interface GraphCtxValue {
   graphDensity: "full" | "compact" | "mini";
   densityConfig: DensityConfig;
   activeNodeId?: string | null;
+  drawerHost: React.RefObject<HTMLDivElement>;
   pinnedDetailsNodeId: string | null;
   setPinnedDetailsNodeId: (id: string | null) => void;
   onFocusRelationships: (id: string) => void;
@@ -446,10 +459,11 @@ const TaskFlowNode: React.FC<NodeProps> = ({ data, dragging }) => {
   const detailsPinned = ctx.pinnedDetailsNodeId === node.id;
   const openDetails = () => {
     ctx.setPinnedDetailsNodeId(node.id);
-    setDetailsOpen(true);
+    setDetailsOpen(false);
   };
   const closeDetails = () => {
     setDetailsOpen(false);
+    setCardCommand(undefined);
     if (detailsPinned) ctx.setPinnedDetailsNodeId(null);
   };
   // A hover preview may disappear; an explicitly opened detail view must not.
@@ -458,8 +472,15 @@ const TaskFlowNode: React.FC<NodeProps> = ({ data, dragging }) => {
   useEffect(() => {
     if (ctx.pinnedDetailsNodeId && !detailsPinned) setDetailsOpen(false);
   }, [ctx.pinnedDetailsNodeId, detailsPinned]);
+  useEffect(() => { setDetailsOpen(false); }, [detailsPinned]);
   useEffect(() => { setDetailsOpen(false); }, [ctx.projectPath]);
   const [cardCommand, setCardCommand] = useState<import('./TaskRunToolbar').TaskCardCommand>();
+  useEffect(() => {
+    setCardCommand(undefined);
+  }, [node.id, node.execution_run_id, node.card_revision, node.action_version, node.control_version, ctx.projectPath]);
+  useEffect(() => {
+    if (!detailsPinned) setCardCommand(undefined);
+  }, [detailsPinned]);
   const requestCardCommand = (type: import('./TaskRunToolbar').TaskCardCommand['type'], planningRunId?: string) => {
     openDetails();
     setCardCommand({ type, actionId: String(node.action_id || node.id), planningRunId,
@@ -567,7 +588,10 @@ const TaskFlowNode: React.FC<NodeProps> = ({ data, dragging }) => {
     summary: node.summary || node.execution_summary || node.task_scientific_result?.answer || node.task_scientific_result?.completed_work_summary,
     error: node.error_log || (node as any).error,
   }) : null;
-  const cardPhase = cardAction ? taskCardState(cardAction).phase : '';
+  const cardView = cardAction ? taskCardState(cardAction) : null;
+  const cardPhase = cardView?.phase;
+  const waitingForInputs = cardAction?.dependency_status === 'waiting_upstream' || !!cardAction?.unmet_dependencies?.length;
+  const hasIssue = ['failed', 'needs_attention'].includes(actionStatus);
   const canRejectPlan = !!cardAction && canRejectTaskPlan(cardAction);
   const updateView = taskUpdateView(node, useTaskUpdate(String(node.action_id || node.id)));
   const showsCompleted = isSuccess && !updateView.retained;
@@ -592,7 +616,7 @@ const TaskFlowNode: React.FC<NodeProps> = ({ data, dragging }) => {
     .filter(Boolean);
   const willAutoInstall = node.capability_preflight?.status === "ready_after_install"
     && autoInstallPackageNames.length > 0;
-  const cardStatusLabel = isExecutionAction ? taskCardState({ ...node, status: node.action_status || node.status || '' }).label : pauseLabel || (updateView.retained ? updateView.label : needsRerun
+  const cardStatusLabel = cardView ? cardView.label : pauseLabel || (updateView.retained ? updateView.label : needsRerun
     ? "Upstream updated; rerun needed"
     : isSuperseded
     ? "Superseded"
@@ -663,6 +687,7 @@ const TaskFlowNode: React.FC<NodeProps> = ({ data, dragging }) => {
 
   const cardClassName = [
     "task-card",
+    isExecutionAction && "task-card-minimal",
     `status-${execStatus}`,
     updateView.retained && 'has-completed-delivery',
     graphState && `graph-${graphState}`,
@@ -723,38 +748,37 @@ const TaskFlowNode: React.FC<NodeProps> = ({ data, dragging }) => {
     width: 8,
     height: 8,
   };
-  const detailsPopoverWidth = 520;
+  const detailsPopoverWidth = 360;
   const detailsPopoverMaxWidth = "calc(100vw - 32px)";
 
   return (
     <>
       <Handle type="target" position={Position.Left} style={handleStyle} />
+      {detailsPinned && ctx.drawerHost.current && <Drawer
+        open mask={false} closable={false} width="min(600px, 100%)" zIndex={940}
+        rootClassName="task-center-drawer" getContainer={ctx.drawerHost.current}
+        rootStyle={{ position: 'absolute' }} onClose={closeDetails}
+        title={isReadOnlyPlanningNode ? 'Candidate task details' : 'Task details'}
+        extra={<Button type="text" icon={<CloseOutlined />} aria-label="Close task details"
+          onClick={closeDetails} />}
+      >
+        <CanvasTaskDetails node={node} folder={ctx.projectPath} base={ctx.apiBaseUrl} pinned
+          command={cardCommand} render={renderPlanDetails} />
+      </Drawer>}
       <Popover
-        zIndex={950}
-        content={<div className="nodrag nopan nowheel" onPointerDownCapture={openDetails} onFocusCapture={openDetails}
-          onKeyDown={event => {
-            // Nested file/image dialogs are portals. Escape there must not close this view too.
-            if (event.key === 'Escape' && event.currentTarget.contains(event.target as HTMLElement)) {
-              event.stopPropagation(); closeDetails();
-            }
-          }}>
-          {renderPlanDetails({ ...node, task_card_command: cardCommand })}
+        zIndex={930}
+        content={<div className="nodrag nopan nowheel" style={{ maxHeight: '45vh', overflow: 'auto' }}>
+          <CanvasTaskDetails node={node} folder={ctx.projectPath} base={ctx.apiBaseUrl} pinned={false}
+            render={renderPlanDetails} />
+          <Button data-bio-help="canvas.details" type="link" size="small" onClick={openDetails}>
+            Open details
+          </Button>
         </div>}
-        open={detailsOpen && !dragging}
-        destroyTooltipOnHide={false}
+        open={detailsOpen && !dragging && !ctx.pinnedDetailsNodeId}
+        fresh
         onOpenChange={open => {
           if (!dragging && !detailsPinned && !ctx.pinnedDetailsNodeId) setDetailsOpen(open);
         }}
-        title={<div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-          <span style={{ color: isError ? '#ef4444' : undefined }}>
-            {isReadOnlyPlanningNode ? 'Candidate task details' : 'Task details'}
-          </span>
-          <span style={{ marginLeft: 'auto', fontSize: 12, fontWeight: 400, color: '#64748b' }}>
-            {detailsPinned ? 'Kept open until closed' : 'Click inside to keep open'}
-          </span>
-          <Button className="nodrag nopan" size="small" type="text" icon={<CloseOutlined />}
-            aria-label="Close task details" onClick={event => { event.stopPropagation(); closeDetails(); }} />
-        </div>}
         trigger={['hover']}
         mouseEnterDelay={0.35}
         mouseLeaveDelay={0.2}
@@ -780,11 +804,17 @@ const TaskFlowNode: React.FC<NodeProps> = ({ data, dragging }) => {
             } as React.CSSProperties : {}),
           }}
           onClick={() => {
+            if (!isExecutionAction) {
+              openDetails();
+              if (!isReadOnlyPlanningNode) onNodeClick?.(node);
+            }
+          }}
+          onDoubleClick={event => {
+            if (!isExecutionAction || (event.target as HTMLElement).closest('button, a, input, summary, .nodrag')) return;
+            event.stopPropagation();
             openDetails();
-            if (!isReadOnlyPlanningNode) onNodeClick?.(node);
           }}
         >
-          {cardAction && <TaskRunningIndicator action={cardAction} compact={graphDensity === 'mini'} />}
           {/* Title row */}
           <div
             style={{
@@ -815,6 +845,7 @@ const TaskFlowNode: React.FC<NodeProps> = ({ data, dragging }) => {
             >
               {node.task_no ? `${node.task_no} · ` : ''}{node.task_title || node.label}
             </span>
+            {cardAction && <TaskRunningIndicator action={cardAction} compact={graphDensity === 'mini'} />}
             {isExecutionAction ? <span style={{ color: '#64748b', fontSize: 11, flexShrink: 0 }}>v{node.delivery_version || 1}</span> : Number(node.contract_revision || 1) > 1 && (
               <span
                 title="This task has been revised"
@@ -843,7 +874,7 @@ const TaskFlowNode: React.FC<NodeProps> = ({ data, dragging }) => {
             )}
           </div>
 
-          {/* One state plus one owner; detailed metadata belongs in the popover. */}
+          {/* Keep one state and one owner on the card; inspect details in the panel. */}
           <div
             style={{
               display: "flex",
@@ -855,7 +886,7 @@ const TaskFlowNode: React.FC<NodeProps> = ({ data, dragging }) => {
               marginBottom: 6,
             }}
           >
-            {(graphDensity === 'mini' || !cardAction || taskCardState(cardAction).phase !== 'during') && <span
+            <span
               title={cardStatusLabel}
               style={{
                 color: updateView.retained ? (isError ? '#b45309' : '#2563eb') : needsRerun || (isSuccess && taskResult?.completion_state === "partial") ? "#b45309" : isSuccess ? "#047857" : isRunning ? "#0369a1" : "#64748b",
@@ -871,7 +902,7 @@ const TaskFlowNode: React.FC<NodeProps> = ({ data, dragging }) => {
               }}
             >
               {cardStatusLabel}
-            </span>}
+            </span>
             <span title={isReadOnlyPlanningNode ? 'Planning candidate' : getNodeWorkerName(node)} style={{ color: "#64748b", minWidth: 0, maxWidth: '100%', overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
               <UserOutlined style={{ marginRight: 4 }} />
               {isReadOnlyPlanningNode ? "Planning candidate" : getNodeWorkerName(node)}
@@ -882,22 +913,7 @@ const TaskFlowNode: React.FC<NodeProps> = ({ data, dragging }) => {
           {node.authority !== 'mapcore' && <TaskProposalReviewButton card status={updateView.planningStatus} runId={updateView.planningRunId}
             error={updateView.planningError} onReview={id => requestCardCommand('review-proposal', id)} />}
 
-          {graphDensity !== 'mini' && cardAction && <div className="task-card-content" style={{ marginTop: 10, minWidth: 0 }} onClick={e => e.stopPropagation()}>
-            <TaskPhaseContent compact action={cardAction} onShowToolCalls={() => onNodeClick?.(node)}
-              projectPath={ctx.projectPath} apiBaseUrl={ctx.apiBaseUrl} onOpenInput={ctx.onOpenInput} />
-            {taskCardState(cardAction).phase === 'after' && <Button data-bio-help="canvas.inputs" className="nodrag nopan" type="link" size="small" onClick={openDetails}
-              style={{ padding: 0, maxWidth: '100%', height: 'auto', whiteSpace: 'normal', overflowWrap: 'anywhere', textAlign: 'left', marginTop: 6 }}>
-              Inputs · {node.inputs?.length || 0} {node.inputs?.length === 1 ? 'source' : 'sources'}
-            </Button>}
-            {taskCardState(cardAction).phase === 'after' && <div>
-              <Button data-bio-help="canvas.outputs" className="nodrag nopan" type="link" size="small" onClick={openDetails} title={node.output_dir}
-                style={{ padding: 0, maxWidth: '100%', height: 'auto', whiteSpace: 'normal', overflowWrap: 'anywhere', textAlign: 'left' }}>
-                Open outputs
-              </Button>
-            </div>}
-            {taskCardState(cardAction).phase !== 'after' && <Button data-bio-help="canvas.plan" className="nodrag nopan" type="link" size="small" onClick={openDetails}
-              style={{ padding: 0, marginLeft: 8 }}>Full plan</Button>}
-          </div>}
+          {cardAction && <TaskProgress action={cardAction} onTools={() => onNodeClick?.(node)} />}
 
           {graphDensity !== "mini" && !isExecutionAction && node.objective ? (
             <div className="task-card-aim">
@@ -1162,7 +1178,7 @@ const TaskFlowNode: React.FC<NodeProps> = ({ data, dragging }) => {
           )}
 
           {/* Action buttons */}
-          {(graphDensity === 'mini' || !isExecutionAction) && <Button data-bio-help="canvas.details" className="nodrag nopan" type="link" size="small"
+          {(!isExecutionAction || isReadOnlyPlanningNode) && <Button data-bio-help="canvas.details" className="nodrag nopan" type="link" size="small"
             onClick={event => { event.stopPropagation(); openDetails(); }} style={{ padding: 0 }}>Details</Button>}
           {!isReadOnlyPlanningNode ? <div
             className="task-card-actions nodrag nopan"
@@ -1180,7 +1196,7 @@ const TaskFlowNode: React.FC<NodeProps> = ({ data, dragging }) => {
               </Button>
             )}
             {isExecutionAction ? <>
-              {isAwaitingActionConfirmation && <Button data-bio-help="canvas.run" size="small" type="primary" onClick={() => requestCardCommand('start')}>Run</Button>}
+              {isAwaitingActionConfirmation && <Button data-bio-help="canvas.run" size="small" type="primary" disabled={waitingForInputs} onClick={() => requestCardCommand('start')}>Run</Button>}
               {isAwaitingActionConfirmation && <Button data-bio-help="canvas.edit" size="small" onClick={() => requestCardCommand('edit-plan')}>Edit</Button>}
               {node.authority !== 'mapcore' && ['confirmed', 'queued_resources'].includes(node.action_status || '') && !node.dispatch_id &&
                 <Button data-bio-help="canvas.withdraw" size="small" onClick={() => requestCardCommand('withdraw')}>Withdraw start</Button>}
@@ -1191,20 +1207,31 @@ const TaskFlowNode: React.FC<NodeProps> = ({ data, dragging }) => {
                   disabled={!!node.cancel_requested || actionStatus === 'stopping'}
                   data-bio-help={node.cancel_requested ? 'canvas.cancelling' : 'canvas.cancel'}
                   onClick={() => requestCardCommand('cancel-run')}>{node.cancel_requested ? 'Cancelling' : 'Cancel run'}</Button>}
-              {cardPhase === 'after' && <Button data-bio-help="canvas.update" size="small" type="primary" onClick={() => requestCardCommand('modify')}>Update</Button>}
-              {(isAwaitingActionConfirmation || cardPhase === 'after') &&
-                <Dropdown trigger={['click']} menu={{ items: [
+              {cardPhase === 'after' && <Button size="small" type="text" className="task-open-results"
+                data-bio-help={hasIssue ? 'canvas.issue' : 'canvas.outputs'}
+                onClick={() => requestCardCommand(hasIssue ? 'activity' : 'results')}>
+                {hasIssue ? 'View issue' : node.result_status === 'discarded' ? 'View details' : 'View results'}
+              </Button>}
+              <Dropdown trigger={['click']} menu={{ items: [
+                  ...(cardPhase === 'after' ? [
+                    { key: 'modify', 'data-bio-help': 'canvas.update', label: 'Update', onClick: () => requestCardCommand('modify') },
+                  ] : []),
+                  { key: 'plan', 'data-bio-help': 'canvas.plan', label: 'Plan and inputs', onClick: () => requestCardCommand('plan') },
+                  ...(!isAwaitingActionConfirmation ? [
+                    { key: 'tools', 'data-bio-help': 'canvas.tools', label: 'Tool Calls', onClick: () => onNodeClick?.(node) },
+                  ] : []),
                   ...(isAwaitingActionConfirmation ? [
                     { key: 'regenerate', 'data-bio-help': 'canvas.regenerate', label: 'Regenerate', onClick: () => requestCardCommand('regenerate') },
                     ...(node.authority === 'mapcore' ? [{ key: 'discard-plan', 'data-bio-help': 'canvas.rejectPlan', label: 'Reject plan', disabled: !canRejectPlan,
                       onClick: () => requestCardCommand('discard-plan') }] : []),
                   ] : []),
                   ...(cardPhase === 'after' ? [
+                    { type: 'divider' as const },
                     ...(node.authority === 'mapcore' ? [{ key: 'discard-run', 'data-bio-help': 'canvas.rejectResults', label: 'Reject results', danger: true,
                       onClick: () => requestCardCommand('discard-run') }] : []),
                     { key: 'delete', 'data-bio-help': 'canvas.delete', label: 'Delete entire task', danger: true, onClick: () => requestCardCommand('delete') },
                   ] : []),
-                ] }}><Button data-bio-help="canvas.actions" size="small" icon={<MoreOutlined />} aria-label="Task actions" /></Dropdown>}
+                ] }}><Button data-bio-help="canvas.actions" type="text" size="small" icon={<MoreOutlined />} aria-label="Task actions" /></Dropdown>
             </> : graphDensity === "full" ? (
               <>
                 {canResumeFromNode && (
@@ -1368,13 +1395,16 @@ const PlanGraphInner: React.FC<PlanGraphProps> = ({
   const [rfNodes, setRfNodes, onNodesChange] = useNodesState([]);
   const [rfEdges, setRfEdges, onEdgesChange] = useEdgesState([]);
   const [relationNodeId, setRelationNodeId] = useState<string | null>(null);
+  const drawerHost = useRef<HTMLDivElement>(null);
   const [pinnedDetailsNodeId, setPinnedDetailsNodeId] = useState<string | null>(null);
   useEffect(() => { setRelationNodeId(null); setPinnedDetailsNodeId(null); }, [projectPath]);
   const focusNode = useCallback((node: PlanGraphNodeLike) => {
     setRelationNodeId(node.id);
     onNodeClick?.(node);
   }, [onNodeClick, setRelationNodeId]);
-  const { fitView } = useReactFlow();
+  const { fitView, setViewport, setCenter, getNode } = useReactFlow();
+  const restoredProject = useRef<string>();
+  const initialView = useMemo(() => workspaceView(projectPath), [projectPath]);
   const [historySelection, setHistorySelection] = useState<{
     actionId: string; currentExecutionRunId?: string; run: TaskSourceRun;
   } | null>(null);
@@ -1393,8 +1423,9 @@ const PlanGraphInner: React.FC<PlanGraphProps> = ({
   // Preserve user-dragged positions so layout doesn't jump on re-render
   const userPosRef = useRef<Record<string, { x: number; y: number }>>({});
   useEffect(() => {
-    userPosRef.current = {};
-  }, [projectPath]);
+    restoredProject.current = undefined;
+    userPosRef.current = { ...initialView.positions };
+  }, [initialView]);
   const handleNodesChange = useCallback((changes: NodeChange[]) => {
     rememberTaskPositions(userPosRef.current, changes);
     onNodesChange(changes);
@@ -1439,6 +1470,13 @@ const PlanGraphInner: React.FC<PlanGraphProps> = ({
   }, [plan?.nodes, nodeStatuses, historySelection, displaySources]);
 
   const nodeIds = useMemo(() => graphPlanNodes.map(node => node.id), [graphPlanNodes]);
+  // When the selected card is removed, it must not keep suppressing every
+  // other hover preview or reopen a stale detail panel on the next refresh.
+  useEffect(() => {
+    if (!plan) return;
+    if (pinnedDetailsNodeId && !nodeIds.includes(pinnedDetailsNodeId)) setPinnedDetailsNodeId(null);
+    if (relationNodeId && !nodeIds.includes(relationNodeId)) setRelationNodeId(null);
+  }, [plan, nodeIds, pinnedDetailsNodeId, relationNodeId]);
   const focusedId = useMemo(() => relationNodeId && nodeIds.includes(relationNodeId)
     ? relationNodeId : null, [nodeIds, relationNodeId]);
   // Selection is presentation only: no layout rebuild, task write, or network request.
@@ -1485,7 +1523,7 @@ const PlanGraphInner: React.FC<PlanGraphProps> = ({
     return "#1890ff";
   })();
 
-  const nodeIdsKey = useMemo(() => JSON.stringify(nodeIds), [nodeIds]);
+  const hasTasks = nodeIds.length > 0;
   // Include roster changes for the worker selector, but keep them out of layout.
   useEffect(() => {
     if (!graphPlanNodes.length) {
@@ -1533,10 +1571,10 @@ const PlanGraphInner: React.FC<PlanGraphProps> = ({
 
     // Clear user positions if plan is completely new (all new node IDs)
     const isWholeNewPlan = !planNodes.some((n) => userPosRef.current[n.id]);
-    if (isWholeNewPlan) userPosRef.current = {};
+    if (planNodes.length && isWholeNewPlan) userPosRef.current = {};
 
     const layout = layoutFor(nodeIds, edges, graphDensity,
-      () => layoutTaskGraph(nodeIds, edges, NODE_W, NODE_H[graphDensity],
+      () => layoutTaskGraph(nodeIds, edges, NODE_W, graphHeight(planNodes, graphDensity),
         () => buildDagreLayout(planNodes, edges, graphDensity)));
     const nodes: Node[] = planNodes.map((n) => ({
       id: n.id,
@@ -1555,14 +1593,34 @@ const PlanGraphInner: React.FC<PlanGraphProps> = ({
   }, [graphPlanNodes, nodeIds, graphDensity, layoutFor, getNodeWorkerOptions, setRfEdges, setRfNodes]);
 
   useEffect(() => {
-    if (!nodeCount) return;
-    const timer = window.setTimeout(() => fitView({ padding: 0.12, duration: 350 }), 60);
+    if (!hasTasks || restoredProject.current === (projectPath || '')) return;
+    const timer = window.setTimeout(() => {
+      restoredProject.current = projectPath || '';
+      if (initialView.viewport) setViewport(initialView.viewport);
+      else fitView({ padding: 0.12, duration: 0 });
+    }, 60);
     return () => window.clearTimeout(timer);
-  }, [projectPath, nodeIdsKey, nodeCount, fitView]);
+  }, [projectPath, hasTasks, initialView, fitView, setViewport]);
+
+  useEffect(() => {
+    const focus = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      if (!projectPath || detail?.project !== projectPath) return;
+      const node = getNode(detail.id);
+      if (!node) return;
+      setRelationNodeId(node.id);
+      setPinnedDetailsNodeId(detail.open ? node.id : null);
+      setCenter(node.position.x + (node.width || 240) / 2, node.position.y + (node.height || 200) / 2,
+        { zoom: 1, duration: 220 });
+    };
+    window.addEventListener('biogpt:focus-task', focus);
+    return () => window.removeEventListener('biogpt:focus-task', focus);
+  }, [projectPath, setCenter, getNode]);
 
   const onNodeDragStop = useCallback((_: any, node: Node) => {
     userPosRef.current[node.id] = node.position;
-  }, []);
+    saveView(projectPath, { positions: userPosRef.current });
+  }, [projectPath]);
 
   // Fullscreen keyboard shortcut
   useEffect(() => {
@@ -1588,6 +1646,7 @@ const PlanGraphInner: React.FC<PlanGraphProps> = ({
       graphDensity,
       densityConfig,
       activeNodeId,
+      drawerHost,
       pinnedDetailsNodeId,
       setPinnedDetailsNodeId,
       onFocusRelationships: setRelationNodeId,
@@ -1652,8 +1711,9 @@ const PlanGraphInner: React.FC<PlanGraphProps> = ({
 
   return (
     <div
+      ref={drawerHost}
       className={`graph-section plan-graph-container ${collapsed ? "is-collapsed" : ""} ${isFullscreen ? "is-fullscreen" : ""}`}
-      style={{ height: "100%", minHeight: 0 }}
+      style={{ height: "100%", minHeight: 0, position: isFullscreen ? "fixed" : "relative" }}
     >
       {/* ── Header toolbar (unchanged) ── */}
       {!canvasMode && (
@@ -1833,8 +1893,11 @@ const PlanGraphInner: React.FC<PlanGraphProps> = ({
                 nodeTypes={nodeTypes}
                 edgeTypes={edgeTypes}
                 onPaneClick={() => setRelationNodeId(null)}
-                fitView
-                fitViewOptions={{ padding: 0.12 }}
+                zoomOnDoubleClick={false}
+                defaultViewport={initialView.viewport || { x: 0, y: 0, zoom: 1 }}
+                onMoveEnd={(_, viewport) => {
+                  if (restoredProject.current === (projectPath || '')) saveView(projectPath, { viewport });
+                }}
                 minZoom={0.15}
                 maxZoom={2}
                 nodeDragThreshold={4}

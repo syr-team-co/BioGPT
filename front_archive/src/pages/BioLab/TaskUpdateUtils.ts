@@ -3,6 +3,8 @@ import type { TaskSourceRun } from './TaskLineageUtils';
 export interface CompletedTaskRun extends TaskSourceRun {
   execution_run_id: string; status: string; attempt_no?: number; output_dir?: string; summary?: string;
   delivery_version?: number;
+  outputs_discarded?: boolean;
+  result_status?: string;
 }
 
 export function taskPlanVersion(action: { delivery_version?: number; plan_version?: number; version?: number }): number {
@@ -31,8 +33,10 @@ export function taskUpdateView(action: {
 }, update?: TaskUpdateInfo) {
   const status = action.action_status || action.status || '';
   const fresh = update?.current_execution_run_id === action.execution_run_id ? update : undefined;
-  const completed = [...(action.run_history || [])].reverse().find((run) => run.status === 'completed')
-    || fresh?.completed_run;
+  const available = (run: CompletedTaskRun) => run.status === 'completed'
+    && !run.outputs_discarded && run.result_status !== 'discarded';
+  const completed = [...(action.run_history || [])].reverse().find(available)
+    || (fresh?.completed_run && available(fresh.completed_run) ? fresh.completed_run : undefined);
   const retained = !action.deleted && ['revise', 'resume', 'rerun'].includes(action.execution_intent || '')
     && status !== 'completed' && !!completed && completed.execution_run_id !== action.execution_run_id;
   const label = !retained ? '' : status === 'awaiting_confirmation' ? "Update awaiting approval"

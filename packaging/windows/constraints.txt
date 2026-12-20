@@ -1,0 +1,9 @@
+# Linux x86_64 / CPython 3.11. Restrict only transitive dependencies
+# with measured resolver backtracking. Nothing here installs an extra package.
+# Re-check against the root requirements when refreshing the Windows release.
+ipython==9.10.1
+kubernetes==36.0.0
+googleapis-common-protos==1.75.0
+posthog==7.44.2
+typer==0.24.2
+virtualenv==21.7.5

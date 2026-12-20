@@ -17,6 +17,7 @@ from backend.services.mapcore.file_leases import assert_files_idle, assert_runti
 from backend.services.mapcore.store import MapCoreConflict, fingerprint, now
 from .mapcore_file_service import FILE_ACTOR
 from .mapcore_filesystem import CONTROL_NAMES
+from .mapcore_input_verification import verify_inputs as verify_inputs
 from .studio_files import studio_path
 UNKNOWN = object()
 
@@ -138,6 +139,8 @@ def save_stream(service, path, stream, *, actor, request_id=None, expected_sha=N
     if actor.kind != 'human':
         raise ValueError('Direct file saves require the human File Manager adapter')
     fs = service._filesystem()
+    from .windows_folders import guard_write
+    guard_write(fs.root, path)
     fs.ordinary_path(path)
     key = 'mwrite_' + fingerprint([actor.__dict__, request_id or uuid.uuid4().hex])[:40]
     with fs.runner_lock(key + '_prepare'):
@@ -183,6 +186,8 @@ def create_folder(service, path, *, actor):
     if actor.kind != 'human':
         raise ValueError('Folder creation requires the human File Manager adapter')
     fs = service._filesystem()
+    from .windows_folders import guard_write
+    guard_write(fs.root, path)
     if fs.ordinary_path(path).exists():
         raise MapCoreConflict('Folder already exists')
     key = 'mkdir_' + uuid.uuid4().hex
@@ -256,24 +261,6 @@ def execute_write(service, operation_id):
                     service._save(tx, latest, {**data, 'status': 'recovery_required', 'error': str(exc)},
                                   'file.recovery_required', FILE_ACTOR)
             raise
-
-
-def verify_inputs(service, contract):
-    """Critical-boundary check; not a timer. Never rewrites a frozen contract."""
-    fs = service._filesystem()
-    seen = set()
-    for ref in contract.get('input_refs', []):
-        aid = ref['artifact_id']
-        if aid in seen:
-            continue
-        seen.add(aid)
-        record = service.store.get_entity(service.project_id, 'artifact', aid,
-                                          revision=ref['artifact_revision'])
-        if not record or record['deleted']:
-            raise MapCoreConflict('Confirmed input identity is missing; replan before running')
-        actual = stamp(fs, ref['path'])
-        if not same_content(record['payload'], actual):
-            raise MapCoreConflict('Confirmed input changed or is missing: ' + ref['path'])
 
 
 def raw_input_snapshot(service, contract):
