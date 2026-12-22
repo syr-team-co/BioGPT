@@ -8,17 +8,29 @@ syrBioGPT is a local AI workbench for bioinformatics and biomedical data analysi
 
 ## Watch BioGPT in action
 
-**Edit a figure in Studio · [30 s MP4](https://github.com/syr-team-co/BioGPT/raw/v0.1.2-desktop.1/docs/media/studio-edit.mp4)**
-Select a region of a PDF, ask for new colors and count labels, then compare the edit with the original.
+**Which donor has the highest monocyte fraction?** Follow 4,800 synthetic cells from eight donors through one project, from the first two task cards to a finished three-panel PDF.
 
-[![Studio demo: edit bars F, G and H, then compare both versions](docs/media/studio-edit.gif)](https://github.com/syr-team-co/BioGPT/raw/v0.1.2-desktop.1/docs/media/studio-edit.mp4)
+Both walkthroughs show the BioGPT interface with simulated Specialist replies and task runs. Timing is condensed. English captions, no audio.
 
-| [Review a completed analysis · 20 s](https://github.com/syr-team-co/BioGPT/raw/v0.1.2-desktop.1/docs/media/visual-cortex-walkthrough.mp4) | [Link a Windows folder · 17 s](https://github.com/syr-team-co/BioGPT/raw/v0.1.2-desktop.1/docs/media/windows-folder.mp4) |
-| :--- | :--- |
-| [![Review task calls and preview a mouse visual cortex UMAP](docs/media/visual-cortex-walkthrough.gif)](https://github.com/syr-team-co/BioGPT/raw/v0.1.2-desktop.1/docs/media/visual-cortex-walkthrough.mp4) | [![Open a project in Workspace and inspect read-only input files](docs/media/windows-folder.gif)](https://github.com/syr-team-co/BioGPT/raw/v0.1.2-desktop.1/docs/media/windows-folder.mp4) |
-| Inspect 13 tool calls and open a UMAP from a completed task. | Open a data folder without copying it, then check the read-only inputs in Files. |
+### 1. Build a five-task workflow with two Specialists
 
-The videos have English captions and no audio. The analysis clip shows a completed example in an earlier UI. The Studio and Windows clips use sample data and simulated responses in the current UI, not live model timings. Windows folder linking requires Docker Engine inside WSL2.
+Ask Robin to label the clusters, switch to Alex to compare donors, then ask Robin to combine both results in a single figure. Review each new card before clicking **Run**.
+
+[![Workspace: add three task cards, follow the dependency links and open the final figure](docs/media/workspace-to-atlas.gif)](https://cdn.jsdelivr.net/gh/syr-team-co/BioGPT@main/docs/media/workspace-to-atlas.mp4)
+
+[**Watch the workflow · 1:45**](https://cdn.jsdelivr.net/gh/syr-team-co/BioGPT@main/docs/media/workspace-to-atlas.mp4) · [Download MP4](https://github.com/syr-team-co/BioGPT/raw/refs/heads/main/docs/media/workspace-to-atlas.mp4)<br>
+[0:19 Review a new card](https://cdn.jsdelivr.net/gh/syr-team-co/BioGPT@main/docs/media/workspace-to-atlas.mp4#t=19) · [0:42 Switch Specialists](https://cdn.jsdelivr.net/gh/syr-team-co/BioGPT@main/docs/media/workspace-to-atlas.mp4#t=42) · [1:25 Trace both inputs](https://cdn.jsdelivr.net/gh/syr-team-co/BioGPT@main/docs/media/workspace-to-atlas.mp4#t=85)
+
+### 2. Refine the same PDF in Studio
+
+Select the UMAP to label clusters and outline their boundaries without moving cells. Then group the markers in the dot plot and sort the heatmap by monocyte fraction. Compare the two PDFs side by side and download the edit without changing the original.
+
+[![Studio: select the UMAP and the two matrices, then compare the original and revised three-panel PDFs](docs/media/studio-atlas.gif)](https://cdn.jsdelivr.net/gh/syr-team-co/BioGPT@main/docs/media/studio-atlas.mp4)
+
+[**Watch the edit · 1:12**](https://cdn.jsdelivr.net/gh/syr-team-co/BioGPT@main/docs/media/studio-atlas.mp4) · [Download MP4](https://github.com/syr-team-co/BioGPT/raw/refs/heads/main/docs/media/studio-atlas.mp4)<br>
+[0:21 Select the UMAP](https://cdn.jsdelivr.net/gh/syr-team-co/BioGPT@main/docs/media/studio-atlas.mp4#t=21) · [0:39 Edit both matrices](https://cdn.jsdelivr.net/gh/syr-team-co/BioGPT@main/docs/media/studio-atlas.mp4#t=39) · [0:59 Compare versions](https://cdn.jsdelivr.net/gh/syr-team-co/BioGPT@main/docs/media/studio-atlas.mp4#t=59)
+
+**Quick guides:** [Review a completed analysis (20 s, earlier UI)](https://github.com/syr-team-co/BioGPT/raw/v0.1.2-desktop.1/docs/media/visual-cortex-walkthrough.mp4) · [Link a Windows folder (17 s, simulated)](https://github.com/syr-team-co/BioGPT/raw/v0.1.2-desktop.1/docs/media/windows-folder.mp4). Folder linking requires Docker Engine inside WSL2.
 
 Current version: `0.1.2` · Local Docker deployment for trusted users on one machine.
 
